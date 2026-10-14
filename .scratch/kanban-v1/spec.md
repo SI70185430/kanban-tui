@@ -1,0 +1,227 @@
+# kanban_tui v1再構築
+
+Status: ready-for-agent
+
+## Problem Statement
+
+個人の開発作業をプロジェクトごとにローカル端末で管理したい。旧側には保存コアとCLIの一部があるが、一般利用者向けの実行バイナリ・TUI・配布経路は未完成であり、過去の記録を製品完成の証拠にできない。
+
+## Solution
+
+Rust・ratatui製の日本語Kanban TUIをLinux x86_64（WSL2を含む）向けに提供する。一度に一つのプロジェクトのボードを開き、固定3列のタスクをキーボードで操作し、確定操作をSQLiteへ自動保存する。
+
+保存先は対象プロジェクト直下の`.kanban-tui/board.sqlite3`。通常は作業ディレクトリを対象にし、別の場所は明示的なproject指定で開く。親ディレクトリは自動探索せず、DBは既定でGit管理対象外とする。
+
+旧側の製品契約と重要な判断を引き継ぎ、コード・テストは再利用候補として評価する。開発手順・分割・記録はインストール済みのMatt Pocock skillsを基準とし、旧文書階層や段階ごとの承認制度は移植しない。
+
+## User Stories
+
+1. As a 個人利用者, I want プロジェクトごとの独立したボードを一つずつ開く, so that 別プロジェクトの作業が混ざらない。
+2. As a 個人利用者, I want 作業ディレクトリまたは明示指定したプロジェクトを開く, so that 親探索による意図しないボード選択を避けられる。
+3. As a 初回利用者, I want DB作成前に保存先を見て作成を確認または取消する, so that 意図せずデータを作らない。
+4. As a 個人利用者, I want 存在しないプロジェクトや読めない既存DBで起動を停止する, so that 新規ボードへのすり替えを避けられる。
+5. As a 個人利用者, I want 未着手・作業中・完了の固定3列を見る, so that 作業の進捗を把握できる。
+6. As a 個人利用者, I want 必須タイトルを持つタスクを作成する, so that 作業を識別できる。
+7. As a 個人利用者, I want 任意の複数行説明を入力する, so that 作業の詳細を残せる。
+8. As a 個人利用者, I want 高・中・低の優先度を設定し初期値を中にする, so that 重要さを区別できる。
+9. As a 個人利用者, I want 優先度変更で手動順序が変わらない, so that 自分の並び順を維持できる。
+10. As a 個人利用者, I want カードのタイトル・優先度・チェック済み項目数を見る, so that ボード上で概要を確認できる。
+11. As a 個人利用者, I want Enterとoのどちらでも同じタスクの専用画面を開く, so that 説明とチェックリストを確認できる。
+12. As a 個人利用者, I want タスクを編集する, so that 内容の変更を保存できる。
+13. As a 個人利用者, I want 削除前に確認する, so that 誤削除を避けられる。
+14. As a 個人利用者, I want 任意の列へタスクを移動する, so that 状態遷移を強制されない。
+15. As a 個人利用者, I want 列内のタスクを手動で並べ替える, so that 取り組む順を管理できる。
+16. As a 個人利用者, I want 完了タスクが完了列に残る, so that 自分で削除するまで参照できる。
+17. As a 個人利用者, I want 一階層のチェック項目を追加・文言編集・チェック切替・並替・削除する, so that タスク内の確認事項を管理できる。
+18. As a 個人利用者, I want チェック状態とタスクの状態が独立する, so that 全チェックでも自動完了せず未チェックでも完了へ移せる。
+19. As a 個人利用者, I want タイトルと説明の部分一致で検索する, so that 必要なタスクを見つけられる。
+20. As a 個人利用者, I want 検索解除で元の一覧へ戻る, so that 保存内容と手動順序を維持できる。
+21. As a 個人利用者, I want 絞込中の並替は禁止し詳細・編集・削除・列移動は使える, so that 検索中でも対象を操作できる。
+22. As a 個人利用者, I want 編集後に検索条件に合わなくなったタスクが一覧から外れるだけである, so that 検索による削除を避けられる。
+23. As a 個人利用者, I want 矢印キーとhjklで選択しa/e/dで作成・編集・削除する, so that キーボードだけで操作できる。
+24. As a 個人利用者, I want mで移動先を選びJ/Kで列内の順序を変える, so that 状態と順序を別々に操作できる。
+25. As a 個人利用者, I want /で検索し?で日本語ヘルプを開く, so that 操作を確認できる。
+26. As a 個人利用者, I want Escで戻る・取消しボード上のqで終了する, so that 画面ごとの退出を操作できる。
+27. As a 個人利用者, I want Tabでフォーム項目を移動しCtrl+sでまとめて保存する, so that 編集途中の値が保存されない。
+28. As a 個人利用者, I want 未保存変更の取消時に破棄確認する, so that 入力を誤って失わない。
+29. As a 日本語利用者, I want TUI内で日本語の入力・貼付け・改行・編集・表示を行う, so that 外部editorを必要としない。
+30. As a 日本語利用者, I want 入力中のhjkl等を文字として扱い説明欄のEnterを改行に使う, so that 入力が操作として誤解されない。
+31. As a 個人利用者, I want 日本語UIとhelpを使う, so that 操作や状態を理解できる。
+32. As a 個人利用者, I want 80列×24行で利用できる, so that 標準的な端末で作業できる。
+33. As a 個人利用者, I want 色以外の文字・記号でも状態を判別する, so that 色に依存せず利用できる。
+34. As a 個人利用者, I want 小さすぎる端末では操作を止めドラフトを保持しサイズ回復後に再開する, so that resizeで入力を失わない。
+35. As a 個人利用者, I want 終了・エラー時に端末状態が復元される, so that 終了後のshellを正常に使える。
+36. As a 個人利用者, I want 確定操作と手動順序が再起動後も保持される, so that 保存を別途操作しなくてよい。
+37. As a 個人利用者, I want 一操作の変更が一transactionで保存され失敗時に部分変更・成功表示・ドラフト消去をしない, so that 保存失敗を認識して既存データを守れる。
+38. As a 個人利用者, I want 二重起動を拒否し外部変更検出時に書込を停止する, so that 同じボードを黙って上書きしない。
+39. As a 個人利用者, I want 破損DBを空のボードに置換せず未知の新schemaを変更せず拒否する, so that 回復や対応版の利用ができる。
+40. As a 個人利用者, I want 保存中断後も整合したDBを再度開ける, so that 半端な操作が残らない。
+41. As a 個人利用者, I want 指定先へバックアップする, so that 自分でデータを保管できる。
+42. As a 個人利用者, I want TUIを閉じて形式・整合性検証済みのバックアップを復元する, so that 無効な復元元で既存DBを変更しない。
+43. As a 個人利用者, I want 復元前の現在DBを独立した場所へ退避し退避先を確認する, so that 復元前の状態を失わない。
+44. As a 個人利用者, I want 復元の失敗・中断でもデータと回復手段が保護される, so that 再開や調査ができる。
+45. As a 導入利用者, I want Linux x86_64/WSL2でRust・DBサーバー・sqlite3コマンドなしに使う, so that 開発環境を構築しなくてよい。
+46. As a 導入利用者, I want 公開GitHub Releasesからバージョン指定でbinaryとinstallerを取得する, so that 特定版を導入できる。
+47. As a 導入利用者, I want curlで取得したinstallerを内容確認後に実行しsudoなしで~/.local/binへ導入する, so that 意図した範囲に配置できる。
+48. As a 導入利用者, I want checksum不一致では導入せず既存binaryの置換は明示指定を必要とする, so that 破損と意図しない上書きを避けられる。
+49. As a 導入利用者, I want checksumは整合性確認であって真正性保証ではないと理解する, so that 配布元への信頼を誤解しない。
+50. As a 個人利用者, I want 1000タスク・各最大100チェック項目で応答を確認する, so that 実用性を実測で判断できる。
+51. As a 個人利用者, I want 検証fixtureの件数を保存上限にしない, so that 未合意の件数制限を課されない。
+52. As a 導入利用者, I want MITライセンスと実装に一致した説明・検証記録を参照する, so that 利用条件と実際の能力を確認できる。
+
+## Implementation Decisions
+
+- Rust・ratatuiを使い、正式対応はLinux x86_64とWSL2に限定する。既存の依存固定とlockは再利用候補であり、再構築だけを理由に更新しない。
+- 状態・優先度・チェックリスト・手動順序の不変条件はmodel、SQLite接続・schema・排他・競合・transaction・snapshotは小さなstoreに閉じ込める。SQLをUIへ漏らさず、ORM・汎用Repository層・根拠のないworkerやcacheを追加しない。
+- CLIはproject選択とTUI/backup/restoreの振分け、appは選択・検索・ドラフト・確認の状態遷移、UI/terminalは描画・イベント・サイズ・入力・端末復元を担当する。実装済みの境界と未実装の境界を区別して再利用する。
+- SQLiteはアプリ内に組み込む。Git可読なデータ差分よりtransaction整合性を優先する。
+- タスクとチェックリストのフォーム編集を一つの保存単位とし、DB commit成功後に確定表示へ反映する。失敗時は成功表示・ドラフト消去・部分的な確定表示をしない。
+- 二重起動・外部変更・破損・非対応schemaではfail-closedとし、自動merge・黙った上書き・自動的な競合基準の更新を行わない。
+- 既存DB保存値と初期schemaの互換性を維持する。v1は初期schemaのみを実装し、未知の新schemaは変更せず拒否する。将来の旧形式移行は元データ保護を必要とし、逆変換は保証しない。
+- live DBの単純ファイルコピーではなくSQLite Backup APIでsnapshotを得る。復元元を検査し、排他下で既存DBの独立退避を確保してから復元する。既存backup先の上書きや未知schemaの破損扱いを避け、破損先の回復で原データ・関連証拠を失わない。
+- commit直後にprocessが停止し画面へ応答できない場合、再起動後の整合したDBを正とする。未commit操作の部分保存を防ぐが、画面へのexactly-once応答や破損storage自体の完全回復は保証しない。
+- GitHub公開配布、MIT、名称候補kanban_tuiを維持する。所有者・認証・公開操作は公開準備で確定し、ローカル候補の検証を公開install成功と読み替えない。
+
+## Testing Decisions
+
+- 承認済みの主境界は、実CLI/TUIから一時projectの実SQLiteへ到達し、終了・再起動後の状態まで確認する境界。内部呼出回数や実装形ではなく利用者の行動・不変条件・失敗時のデータ保護を検証する。
+- 既存store/snapshotの13テストは再利用候補とする。SQL triggerによるrollback、順序とチェック状態の独立、literal search、外部commit/BUSY/path差替え、lock、未知schemaのbyte保護、復元の退避表示失敗と回復記録が先行例。新側で未実行の結果は成功としない。
+- 日本語入力・貼付け・改行・help・キーの文字入力との分離・80×24・非色表示・resizeドラフト保持・端末復元は、実TUI/PTYで観測する。保存文字列のテストだけで入力UIの保証としない。
+- 保存・復元の実process中断、hot journal、容量不足/permissionによる失敗、別processの排他、外部変更、schema/破損の保護を確認する。回復記録を手動配置したテストは実process中断の代用としない。
+- backup/restoreは製品CLIから実行し、復元元検証・退避・拒否ケース・失敗後再開と実際のDB内容を確認する。
+- 1000タスク・各最大100項目で起動・検索・移動・編集・保存の所要時間を記録する。欠落とcrashを確認し、実用的な応答性は利用者が実測結果から判断する。未合意の閾値や保存上限は作らない。
+- 公開installはクリーンな対応環境でRust/sqlite3/sudo不要、checksum拒否、上書きopt-in、起動・登録・状態変更・終了・再起動を確認する。実公開経路が未実施ならAC09は未完了。
+
+## Out of Scope
+
+- チーム同時編集、担当者、cloud同期、複数board横断一覧、アプリ内board切替。
+- 列の追加・改名、保留列、WIP上限、強制状態遷移。
+- 期限、tag、添付、タスク間依存、archive、一括操作、Undo/Redo、独立import/export。
+- mouse、macOS・ARM64・Windows nativeの動作保証。
+- 製品内のomp/nono連携、開発計画Markdownの読み書き、外部同時DB編集・自動merge。
+- 定期/cloud backup、操作ごとの履歴保存、アプリ内updater、DB逆変換、絵文字・複雑な結合文字の全端末幅一致保証。
+- regex検索、優先度専用filter、外部editor、key customization。
+
+## Further Notes
+
+### 受入条件と旧条件の対応
+
+AC番号は移行元との対応識別子であり、新しい作業状態や承認制度ではない。AC01〜AC10は製品契約として維持し、AC11〜AC12の運用条件は今回のskills中心方針への変更を明示する。以下は要求であり、達成済みの記録ではない。
+
+| ID | 新側の受入条件 | 旧条件との関係 |
+| --- | --- | --- |
+| AC01 | 初回保存先を表示して作成/取消できる。取消ではboardを作らない。既存boardを開き、存在しないproject・読めないDBを新規boardにしない。 | 維持 |
+| AC02 | 作成・詳細・編集・確認付き削除・任意の列移動・列内並替ができ、取消は保存されない。Enter/oは同じ詳細を開く。 | 維持 |
+| AC03 | 優先度変更で順序を維持。チェック追加・編集・切替・並替・削除ができ、タスクの状態と独立する。 | 維持 |
+| AC04 | タイトル/説明の部分一致検索と解除。保存内容/順序を変えず、絞込中の並替は禁止、編集/削除/列移動は可能。 | 維持 |
+| AC05 | 日本語入力・貼付け・改行・編集・表示、全キー、helpが機能し、入力文字を操作にしない。 | 維持 |
+| AC06 | 80×24で使え色なしで判別可能。縮小中は操作を止め入力を保持し回復後再開する。 | 維持 |
+| AC07 | 操作/順序を再起動後保持。失敗/中断で部分変更や虚偽の成功表示を残さず既存データを保護。二重起動・外部変更・破損・未知schemaで上書きしない。 | 維持 |
+| AC08 | 指定先backupとTUI終了後restore。形式/整合性検査と独立退避を行い無効な復元元で既存DBを変えない。 | 維持 |
+| AC09 | クリーンな対応環境へ公開手順でRust/sqlite3/sudoなしにinstall。checksum不一致拒否・上書きopt-inと導入後の起動/登録/状態変更/再起動保持を実確認。 | 維持。公開操作は別途許可が必要 |
+| AC10 | 1000×最大100項目で起動/検索/移動/編集/保存を計測し欠落/crashを確認。利用者が応答性を判断。 | 維持 |
+| AC11 | 開発手順・記録をインストール済みskillsと設定trackerへ委ね、実施した検証と未検証を区別する。環境隔離を主張する場合は実tool/broker経路の許可/拒否を観測する。 | 変更：nono/omp・graphifyの一律必須化と固定図面成果物は引き継がない。必要な図・探索は関連skillで選択する |
+| AC12 | 文書・検証記録が実装に整合し、実装skillのreviewを行う。製品の最終完了は利用者が明示的に確認する。 | 変更：tuicr指定と旧段階ごとの着手/結果承認制度を外す。人の最終製品判断は維持 |
+
+### 運用の置換
+
+- specは製品意図、ticket本文・受入条件・Commentsは作業と検証の記録を担う。旧plan/results/approvals階層、独自Work state、固定Authorization欄、各ticketの承認ゲートは作らない。
+- to-specのテスト境界確認、to-ticketsの粒度/依存確認など、skill標準の確認は維持する。通常の実装ticketへwayfinder専用の状態を混ぜない。
+- spec移行時の作業範囲は設定・用語/判断・specの文書作成とticket分割案の提示だった。具体的な分割案はto-tickets標準の確認後にpublishした。当時の範囲を後続作業への許可とせず、以降の採用方針と実施・承認は対象ticketのCommentsを参照する。
+- ready-for-agentはskill標準の仕様準備状態であり、この文書作成から製品実装や環境権限変更への許可を推定しない。将来の委任範囲内では旧のticketごとの承認制度を復活させない。
+- implementはcommitを含む。Git操作やinstall等は実装を委任する段階の範囲に従う。旧承認は新しい操作許可に転用しない。
+
+### 歴史的記録：公開用と内部開発記録用のGit分離（2026-10-14採用後、下記の単一Git方針で置換）
+
+以下の分離方針は未構築のまま superseded。承認履歴として保持し、現在の配置・公開・操作の指示には使わない。
+
+- 公開用の製品リポジトリと、ローカル専用の内部開発記録リポジトリを分ける。内部記録を公開側のcommit履歴に含めない。公開GitHubへのpush・認証・release操作は別途扱う。
+- 公開側は製品コード、Cargo構成・lock、ライセンス、利用文書、公開用build/release scriptを対象とする。内部側はspec・ticket・会話/承認/検証の記録、sandbox環境文書、agent運用設定、個人環境向けlauncherを対象とする。現状のdocs・scripts・GLOSSARY等はディレクトリ単位で一括公開せず、内容と用途で分類する。
+- 内部側にはGitHub remoteを設定しない。ローカルGit管理をバックアップの代用とせず、内部記録のバックアップ先は別に扱う。
+- 二つのrepoの具体配置、ファイルの割当、trackerの到達方法、参照path、sandbox境界、公開側からの除外方法を最初のcommit前に具体化する。移行までは既存の `.scratch/` と文書のpathを正本として維持する。今回は移動・Git初期化・commit・remote設定を行っていない。
+- .gitignoreは未追跡ファイルの除外に使うもので、既存commitの非公開化には使えない。内部記録を含めたbaseline commitを公開側へ作る以前の案は、この分離方針へ置き換える。
+
+#### 歴史的提案：具体配置（未適用、下記のroot維持方針で置換）
+
+- 現rootをローカル専用の内部repo、`product/` を独立した公開用repoとする。二つの `.git` を分け、submoduleや共有Git metadataは使わない。rootを公開repoとして内部文書を移す案より、既存の正本・参照・launcherを維持できる。
+- 内部側に既存の `.scratch/`、`docs/agents/`、`docs/adr/`、`GLOSSARY.md`、`AGENTS.md`、`scripts/omp-nono` を残す。現在ある文書は内部側で管理し、将来必要な利用文書・製品判断の説明は公開側用として内容を選定する。内部文書へのlinkや個人の絶対pathを公開側へ持ち込まない。
+- 公開側の最初のRust構成は `product/Cargo.toml`、`product/Cargo.lock`、`product/src/main.rs`、`product/.gitignore`。旧A案のroot直下から配置を変更するだけで、workspaceや追加crateは導入しない。LICENSE・利用文書・公開用scriptは必要な区切りで公開側へ追加する。
+- 内部rootのignore候補は `/product/`、`/.nono-tmp/`、`/.build-state/`、`/.kanban-tui/`。公開側のignore候補は `/target/`、`/.kanban-tui/`。project専用Cargo状態はrootの `.build-state/cargo/`、通常build出力は `product/target/` を候補とする。任意のbackupを隠すSQLite全般の除外は追加しない。
+- ompは従来どおりrootで `./scripts/omp-nono` から起動し、ticket等の相対pathを維持する。build・公開側Git・tuicrは `product/` をcwdに指定し、root側Gitとは操作ごとに対象repoを明示して区別する。製品の実行cwdはbuild cwdと分け、初回起動等の動作確認は `.nono-tmp/` 内の専用利用者project fixtureからbuild済みbinaryを起動する。これにより、作業ディレクトリを既定の保存先とする製品仕様を変えず、開発repo内への意図しないDB作成を避ける。
+- `product/` と `.build-state/` は既存の新project RW境界内に置くため、新たな兄弟ディレクトリへのRW拡大は不要と見込む。profileの実設定はこのchildから読めず、変更後の実境界・Git除外は適用段階で検証する。二つのrepoは公開履歴を分離する仕組みであり、同じsandbox内の製品processから内部記録を隠す仕組みではない。
+- この配置は提案であり未作成。製品cwdがroot前提の過去提案は適用時に更新し、利用者が選ぶprojectのDB作成・Git除外という製品仕様は変更しない。
+
+### 現行：root維持・単一Gitの公開方針（2026-10-14採用）
+
+- 元のrepository rootと既存layoutを維持し、製品と選別した公開可能な開発情報を一つの公開履歴Gitリポジトリで管理する。AI中心の開発portfolioとして、人とAIの判断・review・検証をcurateして示す。内部Git、`product/` の別Git、並行layoutは作らない。上記の分離・配置・下記の旧初期化案を置き換える。
+- 公開候補は製品source、Cargo構成・lock、利用文書、`.scratch/` のspec・ticket、`GLOSSARY.md`、ADRs、`AGENTS.md` とagent文書、選別した人/AIの判断・review・検証記録。候補は公開承認済みfileではない。公開履歴へ入れる前に内容分類・sanitization・参照確認を行い、秘密・個人情報・非公開参照を除去または公開用に整理して人がreviewする。既存Commentsも無条件で公開しない。
+- 初回公開準備に限り、利用者が明示承認した範囲の既存Comments内の個人path・非公開linkは、歴史的な判断・承認・日付・成功/失敗/未検証の意味を変えずにsanitizationできる。原文のcopy/backup保存は行わず、その保存を前提条件にしない。この同意は公開承認、継続的な履歴改変、Git操作・環境変更への許可ではない。
+- 明示的な非公開例外は、現形の `scripts/omp-nono` と `.scratch/kanban-v1/nono-environment.md` の原本。利用者はこの二つの一般化・公開案を採らなかった。原本は現pathで非公開のまま維持する。
+- credentials、個人tool状態、生の会話・session・handoff、一時領域・cache・build出力・runtime DBを公開対象から除外する。root ignoreの候補は `/scripts/omp-nono`、`/.scratch/kanban-v1/nono-environment.md`、`/.nono-tmp/`、`/.build-state/`、`/target/`、`/.kanban-tui/`。他の非公開fileは内容分類で特定する。`.scratch/` 全体やSQLite全般をblanket除外せず、publishableなspec・ticketや任意backupを一括で隠さない。
+- ignoreは未追跡fileの除外であり、公開履歴の秘密を消す手段ではない。選定fileと履歴を公開前にreviewする。非公開原本はこの一つのGitではversioning・backupされない。別のbackup/versioning方法は未解決であり、代わりの内部Gitは作らない。
+- 上記の非公開launcher・環境文書原本のbackup/versioning未解決事項は、Comments sanitizationの原文保存とは別の問題であり、sanitizationの前提条件ではない。原文archiveや内部Gitを作らない。
+- build cwdの候補はrepository root、出力はrootの `target/`、Cargo専用状態は `.build-state/cargo/`。実行対象はbuild cwdと分け、一時領域の専用利用者projectからbinaryを起動する案を維持する。Rust関連read-only拡大は採用済みだが未適用で、権限・launcher・製品仕様をこの方針更新で変更しない。
+- 方針採用時は文書更新のみで、Git初期化・stage・commit・branch作成・remote・pushは行っていなかった。方針の採用だけをこれらの操作、profile変更、Rust実装・build・install・依存取得への許可とは扱わない。後続作業の実施結果はticket 01のCommentsに記録する。
+
+
+### 作業単位のブランチと確認（2026-10-14採用）
+
+- mainは確認済みの基準点とし、変更は作業・レビュー単位の短命な別ブランチで行う。単一repoで製品と公開候補文書を扱い、公開対象は上記の現行方針で選別する。
+- ticket 01は独立ticket化せず、合意した確認区切りごとに対象差分・実動作の結果・未検証事項・次の範囲を提示して停止する。利用者の確認前に次の区切りの実作業へ進まない。
+- 各区切りは対象差分をtuicrでレビューし、利用者の確認と当該Git操作の許可を得てからcommit・mainへの統合を行う。次のブランチは確認済みの基準点から作り、依存ブランチを積み上げない。文書baselineとRust初期構成は別のreview単位とし、大量の既存文書とコードを一つのtuicr batchにまとめない。
+- branch・commit名とtuicrの比較基準は各作業の着手前に具体化する。branch分離を非公開の保証として扱わず、初回baselineも公開分類・sanitization・root ignore案のreview後に選定する。
+- commit messageはConventional Commits 1.0.0を基準にし、`type`と任意の`scope`に続くdescriptionは日本語とする。文書baselineは `docs: 公開用の開発文書と除外設定を整備する` とする。以後も変更内容に対応するtypeを選び、日本語descriptionで記録する。
+
+#### 歴史的提案：初期化と最初のレビュー（未適用、下記の現行review案で置換）
+
+以下の二つのGitを初期化する案は superseded。実行手順や操作許可ではない。
+
+1. 配置・ignore・Rust環境差分を確認する。外部profileを正規の管理経路で適用・検証し、launcherから新sessionを起動する。この段階では製品コードを入れず、Rustの実versionと既存toolchainの利用可否を確認する。
+2. 内部rootは `work/repo-layout` を初期branchとしてGit初期化し、内部文書・launcher・内部ignoreを明示的に選ぶ。初回は既存記録を含むbaselineと今回の新しい差分を区別して提示し、公開repoのgitlink・製品fileがindexに入らないことを確認する。利用者の確認後に `chore: establish internal development repository` としてcommitし、その確認済みcommitからmainを作る。
+3. 公開側はBで `ticket-01/bootstrap` を初期branchとしてGit初期化する。レビュー範囲は前述のRust初期構成4fileだけ。初回はHEADがないため、明示的にstageした対象の `git diff --cached --binary --no-ext-diff` をpatchとして一時領域へ保存し、tuicrの `--no-update-check --file <patch>` で確認する案とする。Cargo.lockの旧との差分も示す。実build・起動と利用者の確認後に `build: bootstrap Rust application` としてcommitし、そのcommitからmainを作る。
+4. 以後はmainから `ticket-01/model`、`ticket-01/store` 等の合意した区切りに対応するbranchを作る。既存commitとの差分はmainを比較基準にし、内部記録は内部repoの対応する作業branchに記録する。remote・pushはこの初期化に含めない。
+
+Git初期化・stage・commit・main作成・tuicr実レビューはいずれも未実施。初回patch方式は実際のGitとtuicrで適用時に検証する。Git identityが不足した場合は共有設定を変更せず、repo-local設定の値を確認してから扱う。
+
+#### 現行の最初のreview flow（提案、確認待ち）
+
+1. Aで公開候補の分類・sanitization・relative link確認とroot ignoreの具体案を提示し、Cargo構成・旧lock再利用方針とRust環境の成立条件を確認する。Rust read-only拡大は未適用。正規の管理経路による必要先確認・適用・新sessionでのversion/境界確認は別途権限が必要で、この文書更新では実行しない。Aの人の確認とRust環境確認をBの前提とする。
+2. 公開用の文書baselineは選別・整理した既存23文書とroot `.gitignore` の24fileを一括stage・一つのbaseline commitとする。文書登録のための分割reviewは行わず、private原本や生の履歴は含めない。root ignoreはBまで遅らせず、文書baselineのcommit前に作成し、実Gitで除外対象・除外しない対象とindexの選定fileを検証する。文書baselineとBのRust reviewは混ぜず、実装コードは引き続き小さい確認区切りでreviewする。人の確認後にcommit・main作成へ進む。
+3. Bの提案対象はrootの `Cargo.toml`、`Cargo.lock`、`src/main.rs` の3fileのみで、いずれも未作成。root `.gitignore` は文書baselineで先に作成・検証し、Bでは再導入しない。model/store/CLI/TUIを同時に取り込まない。build・起動・旧lockとの対応は許可を得たBの実作業で確認する。
+4. 文書baselineのunborn HEADでは、明示stageしたfileを `tuicr --no-update-check --all-files` で全文reviewする。23文書での実表示は確認済みで、root ignore追加後の対象は24file。これはstage差分表示ではなくtracked fileの本文表示であり、review時はindexと作業fileの一致を確認する。`--file <patch>` はpatch自体のannotationとなり差分を解析しないため採らない。`--working-tree` はunborn HEADでも起動するが、ignore未作成時は未追跡の非公開fileも表示したため文書baselineでは `--all-files` を使う。commit・main作成は人の確認後。以後の実装差分のreview方式は各区切りで確認する。
+5. 以後は確認済みmainから `ticket-01/bootstrap`、`ticket-01/model`、`ticket-01/store` 等の合意した単位で作業する。ticket 01の小さい人の確認区切りを維持し、確認前に次へ進まない。方針採用時の文書更新を、後続のinit・commit・pushを含むGit操作の許可とは扱わない。
+
+
+### 実装状況・再利用候補・未検証
+
+新側にはまだ製品コードとGit metadataがない。旧側はmodel・store・snapshot・CLI入口のlibraryで、一般利用者向けbinaryとTUIは未実装。manifestの1.0.0を公開済み製品の証拠にしない。
+
+出典注記：以下の旧側の出典はローカルの非公開参照資料で、このrepositoryには含まれない。記載するpathは旧project内の相対名であり、公開先へのlinkではない。過去の承認・テスト結果はこのrepositoryの操作を許可せず、検証結果にもならない。
+
+| 再利用候補 | 評価 |
+| --- | --- |
+| 旧model（旧projectの `src/model.rs`） | 状態・優先度・チェック項目と入力制約を再利用優先。保存値の互換性を維持する。 |
+| 旧store（旧projectの `src/store/mod.rs`） | transaction・schema・順序・排他・外部変更保護を再利用優先。実TUIへの成功/失敗接続は未完成。 |
+| 旧snapshot（旧projectの `src/store/snapshot.rs`） | backup・復元・独立退避・回復記録を再利用候補。実中断/容量/permissionの証拠が不足。 |
+| 旧CLI（旧projectの `src/cli.rs`） | project引数・初回確認・backup/restore入口を部分再利用。TUIを起動する完成経路はない。 |
+| 旧manifest・lock（旧projectの `Cargo.toml`・`Cargo.lock`） | 既存依存構成を候補にし、installや更新をこの移行文書作成に含めない。 |
+
+旧resultsにはfmt/clippy/library tests 13成功とstorage/CLI smokeがあるが、混合した過去実行の記録であり、新側の成功でも各単位の独立再検証でもない。実TUI、ドラフト/成功表示、保存/復元の実process kill、実hot journal、退避時容量不足/permission、全別process排他、配布/公開が未検証で、旧AC01/07/08全体は未完了だった。
+
+旧全体計画はblocked。保存結果、次の製品着手、公開、最終完成の人の承認は未取得だった。この歴史的状態は出典として保持するが、旧進行制度を新側へ再導入しない。
+
+旧環境の最新記録は通常omp環境を再利用する方針で、限定された起動確認まで。過去のmodule resolution問題は解消済みだが、モデル通信・実tool制限・外部broker経路・複数omp・継続利用は未検証。旧profileや共有領域の権限を新側へコピーしない。
+
+### References
+
+- [新用語](../../GLOSSARY.md)
+- [SQLite判断](../../docs/adr/0001-sqlite-storage.md)
+- [fail-closed判断](../../docs/adr/0002-fail-closed-writes.md)
+- [tracker設定](../../docs/agents/issue-tracker.md)
+- 旧入口規則：旧projectの `AGENTS.md`。
+- 旧開発運用（移植対象ではない）：旧projectの `docs/development.md`。
+- 旧要求・AC：旧projectの `docs/changes/v1-release/plan.md`。
+- 旧設計境界：旧projectの `docs/changes/v1-release/research/design.md`。
+- 旧検証と未検証：旧projectの `docs/changes/v1-release/results.md`。
+- 旧承認（歴史的証拠のみ）：旧projectの `docs/changes/v1-release/approvals.md`。
+- 旧nono準備の最新記録：旧projectの `docs/changes/nono-session-preparation/results.md`。

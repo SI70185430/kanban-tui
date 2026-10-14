@@ -1,0 +1,37 @@
+# Issue tracker: Local Markdown
+
+Issues and specs for this repo live as Markdown files in `.scratch/`.
+
+## Conventions
+
+- One feature per directory: `.scratch/<feature-slug>/`.
+- The spec is `.scratch/<feature-slug>/spec.md`.
+- Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file.
+- Triage state is recorded as a `Status:` line near the top of each issue file. See `triage-labels.md` for the role strings.
+- Comments and conversation history append to the bottom of the file under a `## Comments` heading.
+
+## Local records and publication
+
+- Local Markdown paths and normally append-only ticket Comments remain the source of truth; a local path does not imply that a record is private or publishable. The narrowly user-approved initial-publication sanitization exception for existing Comments is defined in the spec below.
+- The current publication policy is canonical in [the spec](../../.scratch/kanban-v1/spec.md), under “現行：root維持・単一Gitの公開方針”. It supersedes the separate internal/product Git and layout proposals.
+- Before selecting records for public history, classify and sanitize their contents and references, then obtain publication review. Curated specs, tickets, and decisions are candidates, not automatic inclusions; private originals and raw conversations remain excluded as specified there. Publication policy or sanitization permission does not authorize Git operations.
+
+## When a skill says "publish to the issue tracker"
+
+Create a new file under `.scratch/<feature-slug>/`, creating the directory if needed.
+
+## When a skill says "fetch the relevant ticket"
+
+Read the file at the referenced path. The user will normally pass the path or the issue number directly.
+
+## Wayfinding operations
+
+Used by `/wayfinder`. The map is a file with one child file per ticket.
+
+- Map: `.scratch/<effort>/map.md`, containing Notes, Decisions-so-far, and Fog.
+- Child ticket: `.scratch/<effort>/issues/NN-<slug>.md`, numbered from `01`, with the question in the body. A `Type:` line records `research`, `prototype`, `grilling`, or `task`.
+- Wayfinding lifecycle uses `Status: open`, `Status: claimed`, or `Status: resolved`, rather than the triage role strings.
+- Blocking: a `Blocked by: NN, NN` line near the top. A ticket is unblocked when every file it lists is `resolved`.
+- Frontier: scan `.scratch/<effort>/issues/` for tickets that are open and unblocked; first by number wins.
+- Claim: set `Status: claimed` and save before any work.
+- Resolve: append the answer under an `## Answer` heading, set `Status: resolved`, then append a context pointer (gist and link) to Decisions-so-far in `map.md`.
