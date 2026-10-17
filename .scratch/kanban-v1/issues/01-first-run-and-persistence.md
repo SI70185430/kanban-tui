@@ -192,3 +192,11 @@
 - 利用者は旧modelを再利用しない方針を指定し、続いて旧DB互換性を要件から外すことを明示承認した。modelは新側の仕様から新規実装し、旧DBのschema・保存値の再現や旧DBからの移行を必須としない。過去Commentsの再利用・互換維持方針は履歴として保持し、この決定で置き換える。
 - 新しいschema・保存値など判断が必要な事項は、その都度、選択肢・推奨案・影響を提示し、利用者の承認後に当該実装へ進む。今回、具体的な保存形式は決めていない。旧store・CLI・依存・lock・テストの扱いを一括で非再利用とする承認ではない。
 - 破損DBを空ボードに置換しないこと、非対応DB・未知の新schemaを変更せず拒否すること、transaction・排他・競合検出の保護要件は維持する。specとticket 09の現行要件を整合させ、Statusと完了チェックは変更しない。製品実装・build・依存取得・Git操作・旧側変更は今回の対象外。
+
+### Rust初期構成B: 依存なし構成の承認と実行確認
+
+- 利用者は、rootの単一package/binary `kanban_tui`、version `0.1.0`、edition `2024`、MIT、外部依存なしでの開始を承認した。初期構成は `Cargo.toml`・`Cargo.lock`・`src/main.rs` の3file。過去の初期version `1.0.0`・旧依存とlockの取込み案は、この初回構成について置き換える。後続の依存は当該実装前にversion・featureを提示して承認を得る。
+- 編集前の実local Bashでroot cwd、環境記録・launcherの可読性とlauncherの実行可能性、nono ancestry、`NoNewPrivs=1`・`Seccomp=2` を確認した。外部profileのread-openと旧projectの匿名 `O_TMPFILE|O_RDWR` はEACCES、repo内の同openは成功後close。probeで既存fileのcreate/truncate/byte書込みは行っていない。
+- `cargo generate-lockfile --offline` と `cargo build --locked --offline` は終了0。生成lockのpackageは `kanban_tui 0.1.0` の1件のみ。実binary `./target/debug/kanban_tui` は `kanban_tui: 起動確認（TUIは未実装）` と改行をstdoutへ出力し、stderr空・終了0を確認した（`BOOTSTRAP_SMOKE_OK`）。これは最小binaryのbuild・起動の証拠であり、TUI・DB・依存crateのbuildやticketの受入条件達成を示さない。
+- model/store/CLI引数/TUIは追加していない。旧model・旧lockのcopy、既存 `.gitignore` の変更、依存取得、toolchain install/update、profile/launcher/権限変更、Git操作は行っていない。今回のbuild成果物は `target/` に生成された。Status・受入条件・過去Commentsは維持する。
+- 次はこの初期構成の人review。確認後に、旧modelを使わない新modelの具体案を別の確認区切りで提示する。後続実装・依存追加へ自動的には進まない。
