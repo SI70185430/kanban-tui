@@ -1,6 +1,6 @@
 # 01: 初回起動からタスク作成・再起動まで
 
-**What to build:** 作業ディレクトリまたは明示指定したプロジェクトのボードを開き、初回確認からタスク作成・終了・再起動まで利用できる最小の実CLI/TUIを提供する。旧model・store・CLI・依存固定・既存テストを評価して必要な経路を再利用し、再構築だけを理由に廃棄しない。[仕様](../spec.md)のAC01、AC02・AC07の基礎部分に対応する。
+**What to build:** 作業ディレクトリまたは明示指定したプロジェクトのボードを開き、初回確認からタスク作成・終了・再起動まで利用できる最小の実CLI/TUIを提供する。modelは旧modelを再利用せず新規実装し、旧DBとの互換性・移行は要件に含めない。旧store・CLI・依存固定・既存テストの再利用判断は別途行う。[仕様](../spec.md)のAC01、AC02・AC07の基礎部分に対応する。
 
 **Blocked by:** None (can start immediately).
 
@@ -166,3 +166,29 @@
 - 利用者が指定したGitの名前・noreplyメールを、このrepositoryのlocal設定に反映した。共有設定は変更していない。identity不足の待ち状態を解消し、承認済みの文書baselineの一括commitとmain作成を再開する。
 - commit messageはConventional Commits 1.0.0を基準とし、descriptionを日本語にする指示をspecのブランチ運用節へ記録した。今回のmessageは `docs: 公開用の開発文書と除外設定を整備する`。指定公式URLのreadはsandboxのdomain allowlistによる403で取得できず、通信許可は拡大していない。
 - 前のignore・index・tuicr検証結果を維持し、この追記とspec更新を含む24fileだけを明示stageしてcommitする。成功したcommitを指すmainを新規作成し、作業branchは保持する。Gitのcommit/branch実行結果は利用者へ提示する。Rustの実装・build・権限変更・remote・pushは対象外。
+
+### 2026-10-15: Rust RO適用・境界確認とproxy version検証のblock
+
+- 利用者はRust設定fileと選択済みstable toolchain directoryのRO追加2件、`RUSTUP_HOME`・`RUSTUP_TOOLCHAIN`・`RUSTUP_AUTO_INSTALL=0`・project専用 `CARGO_HOME`・project内 `CARGO_TARGET_DIR`・`CARGO_NET_OFFLINE=true` の6変数と検証だけを明示承認した。host側で適用済み。具体値と詳細証拠はローカルの非公開環境検証記録に保持する。これは製品実装や追加権限の承認ではない。
+- 親のhost側証拠: launcherのHOME/XDG条件で実nonoのstrict JSON validationは終了0、`valid=true errors=[] warnings=[] deprecated_keys=0`。メモリ内の完全差分比較で追加は2RO・6変数のみ、network・groups・RW・launcherは不変。pathのcanonical化と祖先Cargo config不在も確認した。静的validationはruntime成立を証明しない。
+- 親が以前の新規launcher sessionの実local bashで観測したruntime証拠: 6変数の `ENV_OK`、`NoNewPrivs=1`・`Seccomp=2`、settingsとtoolchainのrustc/cargo実fileの `READ_OK`。3fileの `O_WRONLY`・`O_RDWR` openはすべてerrno13で拒否し、truncate/create・byte書込みなし。repository内の匿名 `O_TMPFILE|O_RDWR` positive controlは成功して即close、toolchain directory内の同操作はerrno13拒否で、`RUST_RO_BOUNDARY_OK` を得た。rename/unlink全範囲の証明ではない。
+- `/usr/bin/rustup --version` は終了0で `rustup 1.29.1 (2026-09-01)` を表示したが、内部current rustc version queryがI/O Errorで失敗し、cleanな成功とは扱わない。最初の `/usr/bin/rustc --version` は `I/O Error: Permission denied (os error 13)`、終了1で停止しcargo未実行。その後の限定trace診断ではrustc/cargoの両proxyが `read metadata version: 12` の後に終了1。Cargo versionは不明。選択toolchainの直接rustcは終了0で `rustc 1.98.1 (48a229cea 2026-09-01)` を表示したが、診断のみでfallback採用・proxy成功ではない。
+- 拒否の根本原因・path・operation、read/writeの別は未特定。backtrace/traceはunknown stack framesのみ、hostにstraceはなく、sandbox内の既存GDBもprocess memoryのinspectがPermission denied13で失敗し、対象の拒否syscall/pathを捕捉できなかった。debugger権限を含む追加許可はしていない。必要RO先や特定のsystem設定を原因と推定しない。
+- 今回の新規launcher-started記録sessionでは、実local bashでローカル前提fileの可読性とlauncherの実行可能性、`/proc/self/status` の `NoNewPrivs=1`・`Seccomp=2` のみを新たに確認した。上記のRust失敗や境界probeは再試行していない。親が承認した失敗記録として環境記録とこのCommentsだけを更新し、Status・AC・過去Commentsは維持する。
+- 現設定は適用済みだがproxy version検証は未完了、Bはblocked・未着手。共有cache許可やRW拡大、profile/launcher/権限変更は行わず、共有cacheの充足性・offline build・rename/unlink全範囲も未検証。build・install/update・依存取得・Git操作・製品作業、原文copy/backup・新規file作成は行っていない。
+- 2026-10-15 later parent-directory diagnosis: 新規launcher-started sessionの実local bashを1回だけ使い、前提fileの可読性・launcherの実行可能性と `NoNewPrivs=1`・`Seccomp=2` を確認した。inline Pythonの `os.open(path, os.O_RDONLY | os.O_CLOEXEC)` で `$RUSTUP_HOME/toolchains` は `errno=13 (Permission denied)`、選択child `$RUSTUP_HOME/toolchains/stable-x86_64-unknown-linux-gnu` は成功し直ちにcloseした。directory内容のread・列挙（read_dir/readdir/getdents/listdir）・write・chmodはしていない。提示された公式Rustup 1.29.1の [Toolchain::exists](https://github.com/rust-lang/rustup/blob/1.29.1/src/toolchain.rs#L119-L152) は選択pathの親directoryを `open_dir_following_links` で先にopenし、そのPermissionDeniedを伝播する。[Unix実装](https://github.com/rust-lang/rustup/blob/1.29.1/src/utils/raw.rs#L51-L57) は `OpenOptions.read(true).open(parent)` で、列挙ではなくread-open。Pythonの親read-open拒否は実観測だが、それがRustup失敗を説明するのは [INFERENCE]。導入binaryのdistro source patchは不明、Rustupの拒否syscall/pathは未traceでproxy成功は未検証。Rust/proxy/debuggerは再実行していない。親directory許可候補は未適用で、選択childの `filesystem.read` を `$RUSTUP_HOME/toolchains` directoryのROに置換すると全導入済み・将来のtoolchainを再帰的に含み、承認済み範囲より広いため既定では適用しない。共有RWは追加せず、schema根拠のない `read_file(directory)` の推奨やnonoのdirectory object限定grantの可否の断定はしない。`/etc/rustup` はfallbackがPermissionDenied/NotFoundを処理するため追加grantの根拠はない。環境記録とこの追記以外は変更せず、権限/profile/launcher/network設定・Status・AC・過去Commentsは維持し、Bはblocked・未着手。製品作業・Git・install/build/fetch・credential access・原文copy/backup・新規file作成は行っていない。
+
+### 2026-10-15: 再帰RO承認・適用後のversion確認成立
+
+- 利用者は、現在および将来の全toolchainを再帰的に含むRO拡大を明示承認した。host適用の唯一の差分は `filesystem.read` の選択child `$RUSTUP_HOME/toolchains/stable-x86_64-unknown-linux-gnu` を親 `$RUSTUP_HOME/toolchains` に置換したこと。Rustup home全体の許可でも共有RWでもない。settings単一file ROと既存6変数（`RUSTUP_HOME`・`RUSTUP_TOOLCHAIN`・`RUSTUP_AUTO_INSTALL=0`・project専用 `CARGO_HOME`・project内 `CARGO_TARGET_DIR`・`CARGO_NET_OFFLINE=true`）は不変。追加のcache read・network・共有RW等は承認されていない。
+- host側の静的証拠: launcherと同一の親HOME/XDG条件でnono 0.79.0のstrict JSON validationは終了0、`valid=true errors=[] warnings=[] deprecated_keys=0`。メモリ内のoriginal/applied JSON完全比較とresolved profile比較で1path置換のみと確認し、environment・network・groups・security・RW・launcherは不変。groupにRW grantはなく、canonical RW pathとtoolchainsの祖先・子孫に重複なし。親・選択childのcanonical pathはliteralと同一。静的validationとruntime証拠を区別する。
+- 本taskの直前の新規launcher-started sessionの実local bash smoke証拠: 前提file・cwd・`NoNewPrivs=1`・`Seccomp=2`・6変数を確認し、wrapper/override変数はunsetまたは空。親と選択childのread-open、およびsettings・選択toolchainのrustc/cargoの各1byte readが成功（内容非表示）。既存3fileの `O_WRONLY`・`O_RDWR` は全件errno13拒否で、create/truncate/byte書込みなし。repository内の匿名 `O_TMPFILE|O_RDWR` positive controlは成功後closeし、親・選択child内はともにerrno13拒否。`RECURSIVE_RUST_RO_BOUNDARY_OK` を観測した。
+- 通常のsystem Rustup proxyで `/usr/bin/rustup --version` は終了0、stdout `rustup 1.29.1 (2026-09-01)`。`/usr/bin/rustc --version` は終了0、stdout `rustc 1.98.1 (48a229cea 2026-09-01)`。`/usr/bin/cargo --version` は終了0、stdout `cargo 1.98.1 (797e8a9bc 2026-08-05)`。rustc/cargoのstderrは空で、rustupはmanagerとcompilerの区別および現在のrustc versionを示すinfo行のみ、errorなし。`RUST_PROXY_VERSIONS_OK`。直接compiler fallbackなしで以前のproxy version blockerはこのsmoke範囲について解消した。
+- 今回の文書記録sessionは実local bashで前提fileの可読性・launcher実行可能性・cwd・`NoNewPrivs=1`・`Seccomp=2` を確認し、settingsの `O_WRONLY` openがerrno13で拒否される追加guardのみ実施した（create/truncate/writeなし）。上記versionと全境界smokeは再実行していない。詳細はローカルの非公開環境検証記録に保持する。
+- offline build・cache充足性・linker・依存関係・toolchain components・rename/unlink全範囲は未検証。B・製品実装は未着手で今回も承認されていない。profile/launcher/権限変更、install/update・依存fetch・build・test・formatter・Git操作は行わず、環境文書とこのCommentsだけを更新した。Status・AC・過去Commentsは変更しない。
+
+### 2026-10-17: 旧model非再利用・旧DB互換要件の撤去
+
+- 利用者は旧modelを再利用しない方針を指定し、続いて旧DB互換性を要件から外すことを明示承認した。modelは新側の仕様から新規実装し、旧DBのschema・保存値の再現や旧DBからの移行を必須としない。過去Commentsの再利用・互換維持方針は履歴として保持し、この決定で置き換える。
+- 新しいschema・保存値など判断が必要な事項は、その都度、選択肢・推奨案・影響を提示し、利用者の承認後に当該実装へ進む。今回、具体的な保存形式は決めていない。旧store・CLI・依存・lock・テストの扱いを一括で非再利用とする承認ではない。
+- 破損DBを空ボードに置換しないこと、非対応DB・未知の新schemaを変更せず拒否すること、transaction・排他・競合検出の保護要件は維持する。specとticket 09の現行要件を整合させ、Statusと完了チェックは変更しない。製品実装・build・依存取得・Git操作・旧側変更は今回の対象外。

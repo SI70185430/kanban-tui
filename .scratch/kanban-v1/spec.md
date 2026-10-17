@@ -77,7 +77,7 @@ Rust・ratatui製の日本語Kanban TUIをLinux x86_64（WSL2を含む）向け�
 - SQLiteはアプリ内に組み込む。Git可読なデータ差分よりtransaction整合性を優先する。
 - タスクとチェックリストのフォーム編集を一つの保存単位とし、DB commit成功後に確定表示へ反映する。失敗時は成功表示・ドラフト消去・部分的な確定表示をしない。
 - 二重起動・外部変更・破損・非対応schemaではfail-closedとし、自動merge・黙った上書き・自動的な競合基準の更新を行わない。
-- 既存DB保存値と初期schemaの互換性を維持する。v1は初期schemaのみを実装し、未知の新schemaは変更せず拒否する。将来の旧形式移行は元データ保護を必要とし、逆変換は保証しない。
+- 旧DBの保存値・schemaとの互換性および旧DBからの移行は要件に含めない。新側の保存形式は独立して定義し、schema・保存値など新しく決める事項は、その判断に依存する実装の前に選択肢と推奨案を利用者へ提示して承認を得る。非対応DB・未知の新schemaを変更せず拒否する保護要件は維持する。
 - live DBの単純ファイルコピーではなくSQLite Backup APIでsnapshotを得る。復元元を検査し、排他下で既存DBの独立退避を確保してから復元する。既存backup先の上書きや未知schemaの破損扱いを避け、破損先の回復で原データ・関連証拠を失わない。
 - commit直後にprocessが停止し画面へ応答できない場合、再起動後の整合したDBを正とする。未commit操作の部分保存を防ぐが、画面へのexactly-once応答や破損storage自体の完全回復は保証しない。
 - GitHub公開配布、MIT、名称候補kanban_tuiを維持する。所有者・認証・公開操作は公開準備で確定し、ローカル候補の検証を公開install成功と読み替えない。
@@ -200,7 +200,7 @@ Git初期化・stage・commit・main作成・tuicr実レビューはいずれも
 
 | 再利用候補 | 評価 |
 | --- | --- |
-| 旧model（旧projectの `src/model.rs`） | 状態・優先度・チェック項目と入力制約を再利用優先。保存値の互換性を維持する。 |
+| 旧model（旧projectの `src/model.rs`） | 再利用せず、新側の仕様に基づいて新規実装する。旧DB保存値との互換性は要求しない。 |
 | 旧store（旧projectの `src/store/mod.rs`） | transaction・schema・順序・排他・外部変更保護を再利用優先。実TUIへの成功/失敗接続は未完成。 |
 | 旧snapshot（旧projectの `src/store/snapshot.rs`） | backup・復元・独立退避・回復記録を再利用候補。実中断/容量/permissionの証拠が不足。 |
 | 旧CLI（旧projectの `src/cli.rs`） | project引数・初回確認・backup/restore入口を部分再利用。TUIを起動する完成経路はない。 |
