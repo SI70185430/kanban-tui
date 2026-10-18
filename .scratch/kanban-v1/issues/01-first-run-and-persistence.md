@@ -200,3 +200,18 @@
 - `cargo generate-lockfile --offline` と `cargo build --locked --offline` は終了0。生成lockのpackageは `kanban_tui 0.1.0` の1件のみ。実binary `./target/debug/kanban_tui` は `kanban_tui: 起動確認（TUIは未実装）` と改行をstdoutへ出力し、stderr空・終了0を確認した（`BOOTSTRAP_SMOKE_OK`）。これは最小binaryのbuild・起動の証拠であり、TUI・DB・依存crateのbuildやticketの受入条件達成を示さない。
 - model/store/CLI引数/TUIは追加していない。旧model・旧lockのcopy、既存 `.gitignore` の変更、依存取得、toolchain install/update、profile/launcher/権限変更、Git操作は行っていない。今回のbuild成果物は `target/` に生成された。Status・受入条件・過去Commentsは維持する。
 - 次はこの初期構成の人review。確認後に、旧modelを使わない新modelの具体案を別の確認区切りで提示する。後続実装・依存追加へ自動的には進まない。
+
+### 新model: 列・優先度・タイトルの入力規則
+
+- 利用者は質問への回答で「タイトルだけ単一行・空白だけ不可、チェック項目は別途決める」と「有効な入力を前後の空白を含め入力どおり保持」を選択した。チェック項目の規則とそれに依存する実装は保留する。説明は既存仕様どおり空欄・複数行を許可する。
+- 今回は `src/lib.rs` と `src/model.rs` を新規作成し、列 `Column`、優先度 `Priority`、検証済みタイトル `Title`、判別可能なエラー `TitleError` を実装した。タイトルの所有済みStringをコピーせず受け取り、CR/LFを含む値を `LineBreak`、空文字・Unicode空白だけの値を `Blank` として拒否する。有効な文字列は変換せず保持し、内部値は呼出側から変更できない。優先度の初期値は中。enumにDB保存値・並替順序は定義していない。
+- タスク全体・ドラフト・チェック項目の型、保存形式・ID採番・順序操作は今回の対象外。チェック項目の入力規則の確認後に、フォーム全体の検証と保存単位を具体化する。旧modelの参照・copy、外部依存追加、CLI/TUIへの接続、DB・Git操作は行っていない。
+- 編集前に実local Bashでroot cwd、環境記録・launcherの可読性と実行可能性、nono ancestry、`NoNewPrivs=1`・`Seccomp=2` を確認した。外部profileのread-openと旧projectの匿名openはEACCES、repoの匿名openは成功後close（`MODEL_PREREQUISITES_OK`）。権限・launcher・profileは変更していない。
+- `cargo fmt`、`cargo test --locked --offline`（3テスト成功）、`cargo build --locked --offline` は終了0。テストは空文字・全角等の空白だけの入力、CR/LF/CRLFと端の改行の拒否、日本語と前後空白の保持を検証した。実libraryを使う一時consumerをrustcでコンパイル・実行し、日本語タイトルの保持・空白だけ/CRLFの拒否・列/優先度の利用を確認した（`MODEL_SMOKE_OK`）。一時実行fileは削除済み。既存binaryの起動確認メッセージも正常に出力された。TUI入力・DB保存の証拠ではなく、Status・受入条件の完了扱いは変更しない。
+
+### 新model: 複数行チェック項目とフォーム全体の検証
+
+- 利用者は次の作業への移行を指示し、チェック項目について「複数行を許可」「空・Unicode空白だけの項目はエラーにして入力を残す」を選択した。前回保留した入力規則をこの決定で確定し、有効な入力の前後の空白を保持する決定も維持する。specとticket 05へ反映した。
+- `ChecklistItemDraft`・`TaskDraft` と、フォーム全体の検証 `TaskDraft::validate` を追加した。成功時は読み取り専用の `TaskContent`、失敗時は元のドラフト全体と `TaskValidationError` を返す。空のチェック項目は0始まりのindexで特定でき、チェック状態にかかわらず拒否する。説明・項目の改行、前後空白、項目順序・チェック状態を変更せず保持する。項目0件と説明の空欄は許可する。成功・失敗とも検証用の文字列・一覧のcopy/再割当はしない。検証済み内容を編集に戻す場合は再検証が必要になる。
+- `TaskContent` は保存前のフォーム内容であり、DB commit成功や保存済みタスクを表さない。ID採番・所属列・DB保存形式・順序操作・TUIへの接続は今回の対象外。旧modelの参照・copy、外部依存追加、Git操作、profile/launcher/権限変更は行っていない。変更のないlauncher-started sessionを継続し、編集前にcwd・記録/launcherの可読性・実行可能性・NoNewPrivs/Seccompを確認した。
+- `cargo fmt`、`cargo test --locked --offline`（既存3件を含む7テスト成功）、`cargo build --locked --offline` は終了0。複数行の保持、空項目の拒否とドラフト全体の保持、修正後の再検証、無効タイトル時の入力保持、項目0件・説明空欄を検証した。実libraryの一時consumerで空項目の拒否→ドラフト回収→複数行への修正→確定を実行し `CHECKLIST_SMOKE_OK` を確認した。一時実行fileは削除済み。既存binaryも正常起動した。TUI・DB保存の保証ではなく、Status・既存受入条件の完了扱いは変更しない。次は今回のmodel差分の人reviewとし、保存設計へ自動的には進まない。
