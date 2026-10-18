@@ -7,6 +7,16 @@ pub enum Column {
     Done,
 }
 
+impl Column {
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Todo => 0,
+            Self::InProgress => 1,
+            Self::Done => 2,
+        }
+    }
+}
+
 /// Importance, independent of a task's manual position in its column.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Priority {
@@ -115,6 +125,50 @@ impl TaskContent {
     /// Reopens the contents for editing; another validation is required afterward.
     pub fn into_draft(self) -> TaskDraft {
         self.0
+    }
+}
+
+/// A positive, board-local ID assigned only by a successful store operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TaskId(pub(crate) i64);
+
+impl TaskId {
+    pub fn get(self) -> i64 {
+        self.0
+    }
+}
+
+/// A persisted task. Position is its index in `Board::column`, not its priority.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Task {
+    pub(crate) id: TaskId,
+    pub(crate) column: Column,
+    pub(crate) content: TaskContent,
+}
+
+impl Task {
+    pub fn id(&self) -> TaskId {
+        self.id
+    }
+
+    pub fn column(&self) -> Column {
+        self.column
+    }
+
+    pub fn content(&self) -> &TaskContent {
+        &self.content
+    }
+}
+
+/// An owned, validated snapshot in manual order. It never changes on save.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Board {
+    pub(crate) columns: [Vec<Task>; 3],
+}
+
+impl Board {
+    pub fn column(&self, column: Column) -> &[Task] {
+        &self.columns[column.index()]
     }
 }
 

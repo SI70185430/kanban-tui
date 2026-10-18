@@ -1,6 +1,6 @@
 # 01: 初回起動からタスク作成・再起動まで
 
-**What to build:** 作業ディレクトリまたは明示指定したプロジェクトのボードを開き、初回確認からタスク作成・終了・再起動まで利用できる最小の実CLI/TUIを提供する。modelは旧modelを再利用せず新規実装し、旧DBとの互換性・移行は要件に含めない。旧store・CLI・依存固定・既存テストの再利用判断は別途行う。[仕様](../spec.md)のAC01、AC02・AC07の基礎部分に対応する。
+**What to build:** 作業ディレクトリまたは明示指定したプロジェクトのボードを開き、初回確認からタスク作成・終了・再起動まで利用できる最小の実CLI/TUIを提供する。modelとstoreは旧実装を再利用せず新規実装し、旧DBとの互換性・移行は要件に含めない。旧CLI・依存固定・既存テストの再利用判断は別途行う。[仕様](../spec.md)のAC01、AC02・AC07の基礎部分に対応する。
 
 **Blocked by:** None (can start immediately).
 
@@ -215,3 +215,124 @@
 - `ChecklistItemDraft`・`TaskDraft` と、フォーム全体の検証 `TaskDraft::validate` を追加した。成功時は読み取り専用の `TaskContent`、失敗時は元のドラフト全体と `TaskValidationError` を返す。空のチェック項目は0始まりのindexで特定でき、チェック状態にかかわらず拒否する。説明・項目の改行、前後空白、項目順序・チェック状態を変更せず保持する。項目0件と説明の空欄は許可する。成功・失敗とも検証用の文字列・一覧のcopy/再割当はしない。検証済み内容を編集に戻す場合は再検証が必要になる。
 - `TaskContent` は保存前のフォーム内容であり、DB commit成功や保存済みタスクを表さない。ID採番・所属列・DB保存形式・順序操作・TUIへの接続は今回の対象外。旧modelの参照・copy、外部依存追加、Git操作、profile/launcher/権限変更は行っていない。変更のないlauncher-started sessionを継続し、編集前にcwd・記録/launcherの可読性・実行可能性・NoNewPrivs/Seccompを確認した。
 - `cargo fmt`、`cargo test --locked --offline`（既存3件を含む7テスト成功）、`cargo build --locked --offline` は終了0。複数行の保持、空項目の拒否とドラフト全体の保持、修正後の再検証、無効タイトル時の入力保持、項目0件・説明空欄を検証した。実libraryの一時consumerで空項目の拒否→ドラフト回収→複数行への修正→確定を実行し `CHECKLIST_SMOKE_OK` を確認した。一時実行fileは削除済み。既存binaryも正常起動した。TUI・DB保存の保証ではなく、Status・既存受入条件の完了扱いは変更しない。次は今回のmodel差分の人reviewとし、保存設計へ自動的には進まない。
+
+### 保存設計: 新store・識別子・保存値の決定
+
+- model差分は利用者の指示により `9b368dd`（`feat: タスクフォームとチェック項目の入力検証を追加する`）へcommit済み。branchは `ticket-01/model` のままとし、main統合・branch変更は行っていない。
+- 続く保存設計の質問で、利用者は「storeは新規実装」「タスクIDはDB内で整数を自動採番」「チェック項目に永続IDを持たせない」「列・優先度は意味が分かる固定文字列」を選択した。タスクIDは `INTEGER PRIMARY KEY AUTOINCREMENT`、項目はタスクIDと位置による保存・一フォーム一transactionでの一覧置換、列は `todo/in_progress/done`、優先度は `high/medium/low`、手動順序は独立した整数とする。specへ反映した。旧model不使用・旧DB互換性/移行なしは維持する。
+- 初期schema案（未承認）は `tasks` と `checklist_items` の2table。タスクの列内位置と項目の一覧内位置は0始まりの連続整数とし、所属先内で一意とする。チェック状態は0/1、項目はタスクへの外部キーを持つ。初期schema versionは `PRAGMA user_version=1`、製品識別子は `PRAGMA application_id=0x4B425455`（KBTU）とする案。未知の識別子・version・schema・保存値・model不変条件違反では既存DBを空へ置き換えず拒否する。
+- SQLite依存案（未承認）は `rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }`。当初は必要な組込みSQLiteだけを有効にし、Backup APIのfeatureはbackup実装時に別途確認する。[公式registry metadata](https://index.crates.io/ru/sq/rusqlite) の0.40.2が非yankであることと、bundled・backup・default featureの定義を確認した。現行Linux向けのlibsqlite3-sys依存要件は `^0.38.2`。これは依存解決・取得・build成功の証拠ではない。docs.rsとSQLite公式web文書の直接取得はnetwork allowlistに拒否され、迂回・権限拡大は行っていない。
+- 保護処理案は、同一ボード用lock fileの非待機排他を保持し、既存DBと新規作成を分離する。書込みtransaction開始時に外部commitとDB pathの差替えを検査し、不整合・BUSY・破損・非対応形式では書込みを停止する。競合後に検出基準だけを更新して保存を再開しない。journalはDELETE、synchronousはFULLを初期案とし、保護処理を保存機能と同じレビュー単位で実装・実DB検証する。具体案への確認前に製品実装へ進まない。
+- 今回は仕様と本記録のみの変更。編集前に実local Bashでcwd・記録/launcherの可読性/実行可能性・NoNewPrivs/Seccompを確認し、共有reviewの読取専用境界・外部profile保護・旧projectの匿名書込み拒否・repoの匿名openを確認した。最初のprobeは過去のreview session fileが存在せず途中終了し、現行sessionを一覧から取得して残りの境界検証に成功した。既存fileのtruncate・byte書込みはしていない。旧storeの参照、製品コード変更、依存追加・Cargo fetch/build/test、Git操作、profile/launcher/権限変更は行っていない。Status・受入完了チェックは変更しない。
+
+### 保存設計: network権限変更後の一次資料調査と再評価
+
+- 利用者の依頼で公式SQLite文書、Rust標準library文書、rusqlite 0.40.2の公開sourceを調査し直した。現行環境記録・launcherを読み、実local Bashのconfinementと記録に沿う境界を確認した。SQLite公式文書への実local Bash経由のHTTPS GETは200だった。以下は未承認案の修正・論点整理であり、仕様の採用、実装開始、依存追加の承認ではない。旧storeは参照しない。
+- 前案の `journal_mode=DELETE` + `synchronous=FULL` は、電源断直前のcommitの永続性を必ずしも保証しない。[SQLite synchronous](https://www.sqlite.org/pragma.html#pragma_synchronous) はrollback方式で耐久性が必要ならEXTRAを推奨する。修正候補は **DELETE + EXTRA**。WAL + FULLも正当な代案だが、現時点の単一起動用途を理由にWALへ変更する必要はない。設定後は実効値を確認する。これは実機の電源断・storage故障に対する検証済み保証ではない。
+- [data_version](https://www.sqlite.org/pragma.html#pragma_data_version) は、同じ接続の前後で他接続のcommitを検出する仕組みであり、自接続のcommitでは変わらない。接続を作り直した値との比較や、競合後の基準値だけの更新は不可。表示内容と検出基準の取得の間にも競合があり得るため、初回読込みから一貫したsnapshotと基準値を対応させる必要がある。保存時は短いIMMEDIATE transaction内で検出してから書く案を維持する。任意の直接byte書換え・path差替えを完全検出する仕組みではない。
+- [SQLite transaction](https://www.sqlite.org/lang_transaction.html) では、DELETE方式のIMMEDIATE開始後でも別接続の読取りによりCOMMITがBUSYになり得る。statement失敗だけでは先行statementまで取り消されるとは限らない。一フォーム全体のrollbackを明示的に扱う必要がある。[rusqlite transaction source](https://docs.rs/crate/rusqlite/0.40.2/source/src/transaction.rs) のDropはrollbackを試みるが、その失敗は呼出元へ返さない。失敗後は接続のtransaction状態を確認し、安全な終了を確認できなければ保存を再開しない。I/O障害などで結果が不明な場合に「DBは必ず未変更」と表示したり自動再実行したりせず、入力を保持して保存結果未確認として扱う。
+- [rusqlite busy source](https://docs.rs/crate/rusqlite/0.40.2/source/src/busy.rs) の既定待機は5000ms。lock fileが非待機でもSQLiteの待機は別設定であり、即時エラー方針なら `busy_timeout(Duration::ZERO)` を明示する。[Rust File::try_lock](https://doc.rust-lang.org/std/fs/struct.File.html#method.try_lock) は1.89以降で利用でき、別lock fileへの非待機排他に追加crateは不要。ただし協調的な二重起動防止であって、外部toolのDB操作を禁止する権限境界ではない。lock fileは保持中のunlink・再作成を行わない案とする。
+- [foreign_keys](https://www.sqlite.org/pragma.html#pragma_foreign_keys) はtransaction前に有効化・実効値確認が必要。[integrity_check](https://www.sqlite.org/pragma.html#pragma_integrity_check) は外部キー違反を検査しないため `foreign_key_check` と分ける。application_id/user_versionだけで正常・対応形式とは判断せず、schema・保存値・model不変条件も確認する。全体検査を各保存へ無条件に繰り返す設計にはしない。
+- **要方針確認: 未知DBのbyte保護とcrash復旧。** [SQLite hot journal処理](https://www.sqlite.org/lockingv3.html#hot_journals) は、通常の読書き接続で読取りを実行する前にDBをrollbackしてjournalを除去し得る。識別子を読む前にも発生するため、「読書きで開く→識別子検査」では未知DBのbyte不変を保証できない。読取専用の事前検査なら元fileを保護できるが、復旧が必要なDBは [SQLITE_READONLY_ROLLBACK](https://www.sqlite.org/rescode.html#readonly_rollback) で読めない。現行のbyte保護を維持するなら、その状態を破損とは区別して停止し、別途承認された復旧手順を設計する必要がある。標準の自動rollbackを未知形式の判定前にも許可する方針は代案だが、現行の無変更要件の緩和なので無断採用しない。crash復旧要件自体を取り下げる決定でもない。
+- [SQLite corruption文書](https://www.sqlite.org/howtocorrupt.html) は、稼働中DBのrename/unlink、hot journalの削除、transaction中の単純copy、同processの別handleによるDBのopen/closeが持つ危険を説明している。path同一性検査はmetadata中心とし、接続中DBを独自に開閉してheader/hashを読む案は避ける。metadata検査にも差替えとの競合窓があり、直接書換えや非協調的な差替えに対する完全な防御とは説明しない。復旧資料の保全も稼働中DBの単純copyでは代替しない。
+- 実動作検証はPython標準sqlite3の **SQLite 3.54.0** を使う一時fixtureで実施した。DELETE/EXTRA/外部キーの設定値、同一接続data_versionの自commit不変・他commit検出、別writerのBUSY、readerによるCOMMIT BUSYとtransaction継続、明示rollback、外部キーstatement失敗後の先行更新残存、既存専用 `mode=rw` が欠落DBを作らないことを確認した。別processを未commitのまま `os._exit(0)` で終了して実hot journalを発生させ、読取専用ではerror 776でDB/journalのbytesが不変、読書きでは未知application_idの読取りに先立ってrollbackされjournalが除去されることを確認した。`SQLITE_RESEARCH_SMOKE_OK`、一時fixtureは自動削除済み。
+- このsmokeはrusqliteや候補bundled SQLiteのbuild/runtime、Rust lock、実際の停電、容量不足、TUIの証明ではない。変更は本調査記録のみ。製品コード・spec・ADR・依存・Git・profile・launcher・権限は変更せず、Cargo fetch/build/testも実施していない。Status・受入完了チェックは変更しない。復旧方針と具体設計の承認前にstore実装へ進まない。
+
+### 保存設計: 未知DBの無変更を優先する復旧方針の承認
+
+- 初心者向けの説明後、利用者は「A：確認できなければ変更せず停止」を選択した。既存DBはまず読取専用で形式確認し、rollback復旧が必要で確認できない場合は自動で読書きへ切り替えない。未知DBの無変更を維持し、復旧が必要な状態は破損と区別する。specへ反映した。
+- 異常終了後の復旧機能を不要とする決定ではない。明示的な復旧手順は今後設計し、別途承認を得る。DELETE + EXTRA、具体schema、依存version/featureおよびstore実装開始の承認とは分ける。今回の追記に製品コード・依存・Gitの変更はない。
+
+### 保存設計: コピー側での復旧調査と一段階方式の承認
+
+- 次作業として、元DBを変更せず作業用コピーで標準rollback復旧する手順を調査した。[SQLite corruption文書](https://www.sqlite.org/howtocorrupt.html) は、transactionが進行していない状態でのcopyと、失敗した書込みに対応するjournal/WALの同時保全の必要性を説明する。[Backup API](https://www.sqlite.org/backup.html) は通常の整合snapshotを作る仕組みであり、復旧前のraw資料一式の保全とは区別する。外部toolを含む利用停止が前提で、専用lockだけで外部利用停止を保証するとは扱わない。同processでSQLite接続を保持したままraw DBを独自open/closeする案も採らない。
+- 検討中のDELETE方式・単一DBについて、DBと対応journalを新規作業場所へ一緒にcopyし、コピー側だけで標準復旧する案を説明した。対応schema・整合性・外部キー・保存値・model規則を検査し、合格後にBackup APIで独立した候補を作る。未知形式・不整合・保全失敗・競合では採用しない。WALや複数DB/関連journalなどを同じcopy手順で安全に扱えるという結論ではなく、未対応状態を推測で処理しない。
+- 実local Bashで現行記録/launcher・cwd・NoNewPrivs/Seccomp・外部profile/旧project/共有review/browser shim等の保護とrepo/共有Rust領域の匿名openを確認し、`ALL_RECOVERY_DESIGN_GUARDS_OK`。Python標準sqlite3のSQLite 3.54.0で、検証専用schemaのDBに未commit更新を行う別processを `os._exit(0)` で終了させ、hot journalを実際に発生させた。全接続が終了したfixtureでDBとjournalをcopyし、コピー側の復旧で確定済み64件の値へ戻ること、Backup APIで作成した候補を再openして読めることを確認した。別の検証用識別子では復旧後の形式不一致により候補出力を拒否した。各ケースで元DB/journal一式のbytesが不変だった。`COPY_RECOVERY_SMOKE_OK`、一時fixtureは削除済み。製品schema/model・Rust runtime・停電・容量不足・元ボードへの適用とその中断の検証ではない。
+- 初心者向け説明後、利用者は「一段階：最初の確認後に適用まで進める」を選択した。最初に対象・保全先・検証成功後の適用まで確認し、合格した場合は追加確認なしで適用する。二段階方式の推奨案は採用しない。元データを保全し、復旧はコピー側で試す保護方針は維持する。specへ反映した。
+- 適用中断後の再開・原データ一式と候補の対応付け・安全な切替の具体設計は未承認/未実装。今回の決定はそれらの完成やstore実装開始を意味しない。変更はspecと本記録のみ。旧checkout参照、製品コード、依存、Cargo fetch/build/test、Git、launcher/profile/権限変更、delegationは行っていない。Status・受入完了チェックは変更しない。
+
+### 保存設計: 復旧適用の中断検証と明示再開の承認
+
+- [POSIX rename](https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html) の単一directory entryの切替と、複数ファイル全体の切替を区別した。[Linux fsync](https://man7.org/linux/man-pages/man2/fsync.2.html) が説明する通り、fileのfsyncだけでdirectory entryの永続化を保証せず、関係directoryの同期も必要になる。[SQLite corruption文書](https://www.sqlite.org/howtocorrupt.html#_mispairing_database_files_and_hot_journals_) に基づき、元DBと対応する復旧資料の保全、および別のDBとの取り違え防止を前提とした。別filesystemへのrenameや外部writerを含む安全性をこの検証から主張しない。
+- 手順案は、全SQLite接続と外部利用が停止した状態で原データを独立保全し、コピー側で復旧・候補作成後、対象・保全資料・候補の対応記録を最初の切替前に永続化するもの。切替途中は通常のDB open・新規作成・保存を禁止し、元ファイルの退避と候補配置を行う。再開では手順番号だけを信じず、記録と実際のファイルの組合せを照合する。不明・破損・競合時は停止する。具体的な製品用の記録schema・配置・検証実装は未実装。
+- 実local Bashでcwd、環境記録/launcherの可読性・実行可能性、NoNewPrivs=1・Seccomp=2、HOME/TMPDIR/PATH、Rust override不在、外部profile・旧project・共有review/browser shim等の保護、repo/共有Rust領域の匿名openを確認した。`INTERRUPTED_RECOVERY_GUARDS_OK`。probeで既存ファイルのbytesは書き換えていない。
+- Python標準sqlite3のSQLite 3.54.0と一時fixtureで、別processの未commit更新・終了からhot journalを生成し、DBとjournalを独立保全した。作業用コピーの標準復旧後にBackup APIで候補を作成し、別worker processで切替を行った。対応記録の保存直後、journal退避直後、元DB退避直後、候補配置直後、完了記録への切替直後の5地点で親processからSIGKILLし、再実行による完了を確認した。元DB/journalの保全bytesと退避bytesの一致、候補の一致、配置後の読取専用接続で確定済み64件の値、完了後の再実行で資料が変わらないことを確認した。
+- 元journalの外部変更・候補欠落・記録破損の3ケースでは再開を拒否し、残存ファイルのbytesを変更しなかった。元DB退避後の候補欠落でも空DBを作成しなかった。`INTERRUPTED_CUTOVER_SMOKE_OK`、一時fixtureは削除済み。これは切替案のprocess中断検証であり、製品の起動guard・Rust実装・製品schema/model・電源断・fsync失敗・容量不足・全てのfilesystemや中断点を検証したものではない。
+- 利用者は「通常起動は停止し、明示的に復旧を再開する」を選択した。自動再開案は採用しない。最初の一段階方式で得た適用許可を取り直すのではなく、中断後の再開時点を利用者が指定する。元の承認対象と資料が一致しない場合はその指示だけで続行しない。specへ中断時の方針と切替の保護原則を追記した。
+- 今回は調査・一時実験・spec/本記録の更新のみ。旧checkout内容の参照、製品コード、依存、Cargo fetch/build/test、Git、launcher/profile/権限変更、delegationは行っていない。store実装開始・具体schema・依存version/feature・journal設定の承認とは分ける。Statusと受入完了チェックは変更しない。
+
+### 保存設計: 初期schema・SQLite設定・依存と次の実装単位の承認
+
+- 現行Cargo.tomlは依存未追加で、modelには入力検証済みの `TaskContent` があり、保存済みタスク型とstoreはまだない。旧checkoutの内容は参照せず、現行model・承認済み要件・公式資料から独立した保存形式を検討した。
+- [rusqlite 0.40.2のfeature](https://docs.rs/crate/rusqlite/0.40.2/features) と [crates.io index](https://index.crates.io/ru/sq/rusqlite) を確認した。0.40.2はyankedではなく、bundledはSQLiteの組込み、backupは別featureである。通常の保存コアでは `rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }` を採用し、Backup API実装時にbackup featureを追加する。defaultのcache等や不要な拡張は有効にしない。依存の取得・buildによる確認はまだ行っていない。
+- [STRICT tables](https://www.sqlite.org/stricttables.html)、[CREATE TABLE](https://www.sqlite.org/lang_createtable.html)、[AUTOINCREMENT](https://www.sqlite.org/autoinc.html)、[foreign keys](https://www.sqlite.org/foreignkeys.html)、[synchronous](https://www.sqlite.org/pragma.html#pragma_synchronous) を照合した。STRICTでも損失のない型変換は起こり得る。AUTOINCREMENTは削除済みの確定IDを再利用しないために使い、欠番なし・rollbackしたIDの非再利用までは要求しない。DELETEではEXTRAを選び、電源断・storage故障からの完全保護とは扱わない。
+- 承認済みの初期DDLは次の通り。2つの業務tableに加えてSQLiteが内部のsqlite_sequence・indexを管理する。識別子/versionは新規作成transaction内で設定し、既存の未知DBにこのDDLを実行しない。
+
+```sql
+CREATE TABLE tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT CHECK(id > 0),
+    title TEXT NOT NULL CHECK(
+        title <> ''
+        AND instr(title, char(13)) = 0
+        AND instr(title, char(10)) = 0
+    ),
+    description TEXT NOT NULL,
+    column_key TEXT NOT NULL CHECK(column_key IN ('todo', 'in_progress', 'done')),
+    priority TEXT NOT NULL CHECK(priority IN ('high', 'medium', 'low')),
+    position INTEGER NOT NULL CHECK(position >= 0),
+    UNIQUE(column_key, position)
+) STRICT;
+
+CREATE TABLE checklist_items (
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    text TEXT NOT NULL CHECK(text <> ''),
+    checked INTEGER NOT NULL CHECK(checked IN (0, 1)),
+    PRIMARY KEY(task_id, position)
+) STRICT;
+
+PRAGMA application_id = 0x4B425455;
+PRAGMA user_version = 1;
+```
+
+- 列内・タスク内の位置は0始まりの連続整数。非負と重複禁止はDB制約、連続性とUnicode空白などの内容規則はstore/modelで保存時・読込時に検証する。壊れた一覧の自動詰め直しや文言trimは行わない。SQLiteのlengthはNULで止まるため、既存modelが禁止していないNULを新たに拒否する `length(text)>0` 制約は加えない。並替は同じtransaction内の未使用の非負位置への一時退避と最終位置への配置でUNIQUE衝突を避け、位置計算のoverflowを検査する。タスクの削除・再作成によるID変更で並替を実装しない。
+- 設定はDELETE・EXTRA・foreign_keys有効・busy待機0とし、実効値を確認する。既存DBの読取専用事前検査、非待機のボード使用lock、外部commitと差替えの検査を行う。専用lockやdata_versionで任意の外部writer・raw書換え・path raceを完全に防止できるとは主張しない。BEGIN IMMEDIATEで操作し、commitを含む失敗では明示的にrollbackする。結果不明なら停止し、入力を保持して自動再試行しない。
+- 編集と一時DB作成前の実local Bashでcwd、環境記録/launcherの可読性・実行可能性、NoNewPrivs=1・Seccomp=2、HOME/TMPDIR/PATH、Rust override不在、外部profile・旧project・共有review/browser shim等の保護、repo/共有Rust領域の匿名openを確認した。`STORE_PROPOSAL_GUARDS_OK`。probeで既存ファイルのbytesは書き換えていない。
+- Python標準sqlite3のSQLite 3.54.0と一時DBで上記DDLを実行し、設定と識別子/versionを読戻した。未知の列/優先度、負の位置・型不一致・位置重複、空タイトル・タイトル改行、空項目、チェック状態2、孤児外部キーの拒否を確認した。フォーム更新と項目置換の途中失敗後に明示的rollbackし、更新前のタスクと項目一覧に戻ることを確認した。
+- 非負の退避位置を使う並替、IDを保つ列移動、優先度変更で手動位置を維持すること、タスク削除のrollbackと項目削除の連動、削除済み確定IDの非再利用、前後空白・複数行項目・NULの保持を確認した。integrity_checkとforeign_key_checkが正常で、読取専用の再オープン後も最終のID・所属列・位置を確認した。`STORE_SCHEMA_PROPOSAL_SMOKE_OK`。一時fixtureは削除済み。これはSQL案の実行検証であり、Rust/rusqlite実装、電源断、容量不足、全障害ケースの検証ではない。
+- 利用者は提示した初期schema・SQLite設定・依存構成と、「通常の保存コア＋保護処理」を次の実装単位とする案について「この案を採用する」を選択した。次は保存済みタスク型とstoreを実装し、新規作成と既存DBの事前検査、読込・作成・編集・削除・列移動・並替・項目の一括保存、および排他・競合・失敗処理を含める。バックアップ・復元・明示復旧・CLI/TUI接続は後続単位であり、承認済み要件の免除やticket完了ではない。
+- 今回は設計の承認・実験・spec/本記録の更新のみ。製品コード・Cargo.toml/Cargo.lock・依存取得/build・Git・launcher/profile/権限は変更せず、旧checkout内容の参照とdelegationは行っていない。製品実装は次の作業からとし、Status・受入完了チェックは変更しない。
+
+### 保存コア実装と実DB検証
+
+- 承認済みの通常保存コアを実装した。`src/model.rs` に保存済みの `TaskId`・`Task`・`Board`、`src/store.rs` と `src/store/{files,schema}.rs` に新規作成・既存DB検査・読込・フォーム一括保存・削除・列移動・並替と保護処理を追加した。`Cargo.toml` と `Cargo.lock` に承認済みのrusqlite 0.40.2 bundled構成を反映し、依存取得・buildを実行した。旧checkoutの内容や旧modelは参照・流用していない。
+- 実装前にlauncher-started sessionの実local Bashで環境記録・launcher・cwdと境界を確認した。`STORE_IMPLEMENTATION_GUARDS_OK`。launcher/profile/権限変更、nested launcher、delegation、Git操作は行っていない。
+- 保存先は明示projectの `.kanban-tui/board.sqlite3`。projectの親を探索せず、通常openはDBを作らない。新規作成APIは既存DBを上書きしない。UIの作成確認は後続の呼出側の責務。既存DBは読取専用transactionでschema・識別子・整合性・保存値を検証し、そのsnapshotを保持したまま読書き接続の検査へ引き継ぐ。通常保存用接続が読取専用に降格した場合も拒否する。
+- 非待機の `board.lock` はStoreの生存中保持し、終了時にlockファイルを削除しない。DB/lock/directoryのidentity、DBのmetadata、同一接続のdata_versionを検査し、外部変更検出後は停止する。正常な自操作のmetadata以外に競合基準を自動更新しない。専用lockに従わない任意の外部writer・raw書換え・path raceを完全排除する保証ではない。
+- 通常open/save/createは復旧中断marker `recovery.pending` を内容にかかわらず拒否する。非空journalやWAL/SHMも保守的に復旧確認が必要な状態として拒否し、hot/coldの推測やSQLiteの自動復旧を行わない。markerだけ残りDBが不在でも空DBを新規作成しない。markerの生成・保全・適用・再開プロトコルは未実装であり、この存在検査を明示復旧の完成とは扱わない。
+- `BEGIN IMMEDIATE` と明示rollbackによりフォーム・全項目・順序を一括更新する。保存APIは検証済み入力を借用し、失敗時に消費しない。commit/rollbackまたはcommit後の検査で結果を確定できなければ `Uncertain` として停止し、DB不変の断言・自動再試行をしない。確定表示とドラフト保持のUI接続は後続。
+- `cargo test --all-targets` は17件成功（既存model 7件、容量失敗のstore unit 1件、実SQLite integration 9件）。フォーム全体の再読込、削除ID非再利用、優先度と手動順序の独立、項目置換とcascade、範囲外操作のrollback、非対応/不正DBのbyte保護、外部commit・DB/lock差替え、使用lock、外部readerによるCOMMIT BUSYとrollback、中断markerによる停止、既存DBの非上書きを確認した。容量失敗はSQLiteのmax_page_countによるSQLITE_FULL注入であり、実filesystemのENOSPC試験ではない。不正DB fixtureは制約違反を意図的に作る接続だけ外部キー検査を無効化し、通常保存の制約は維持した。
+- 使い捨てのRust consumerから実Storeを実行し、1,000タスク・各100項目を保存し、タイトル・説明（改行/NULを含む）・全項目文言とチェック状態を照合した。列移動後もIDを保持し、再openで読戻した。debug buildで全作成12,119ms、全読込122ms、再open＋読込387ms。作成時間は1,000回の個別transactionの合計であり、UI起動・検索・編集応答の測定や合意済み性能閾値ではない。
+- 同consumerで別processのopenをLockedとして拒否し、DBを0444にしたopen拒否後もDB bytesが同一であることを確認した。実SQLite writerを未commitの書込み途中でSIGKILLし、有効なjournal headerを持つ非空hot journalを残した。その状態でStore::openがRecoveryRequiredとなり、DBとjournalの全bytesが前後同一であることを確認した。`CROSS_PROCESS_LOCK_OK`・`READ_ONLY_BYTES_PRESERVED_OK`・`SIGKILL_HOT_JOURNAL_BYTES_PRESERVED_OK`・`STORE_CONSUMER_SMOKE_OK`。組込みSQLiteは3.53.2。一時consumer sourceとfixtureは削除済み。
+- 最終の `cargo fmt --all`・`cargo test --all-targets`・`cargo clippy --all-targets -- -D warnings` は成功。バックアップ・復元・明示復旧の実行、CLI/TUI、電源断、実storage故障・全障害ケースの保証は含まない。Statusと受入完了チェックは変更しない。
+
+### 保存コアの簡素化: 独自復旧の延期・SQLエラー統合・外部監視の撤去
+
+- 利用者は独自DB復旧を1.0後へ延期し、SQLエラーを一分類にまとめ、外部toolによるDB操作を対象外とする整理を承認し、コード以外を含めた反映を指示した。この記録と現行spec・ADR 0002を現在の方針とし、上記の読取専用事前検査・sidecar拒否・外部変更検出・復旧markerの記録は履歴として保持する。
+- 実装前に実local Bashでrepo cwd、環境記録の可読性、launcherの可読性・実行可能性、NoNewPrivs=1・Seccomp=2を確認した。外部profileのread-openと旧projectへの匿名openはEACCES、repoへの匿名openは成功後close。`ALL_GUARDS_OK`。launcher/profile/権限の変更、nested launcher、delegation、旧checkout内容の参照、Git操作、依存追加・取得は行っていない。
+- `src/store.rs` と `src/store/files.rs` から読取専用事前検査・snapshot引継ぎ、baseline/data_version/identity監視、sidecar一律拒否、未実装の復旧marker guardを削除した。既存DBはCREATEなしの読書き接続で開き、SQLite標準のhot journal rollbackを許可してから形式・整合性・保存値を検査する。未知schemaへのアプリによる更新や自動移行は行わないが、形式検査前の標準rollbackによるDB/journalのbyte変更は許可する。
+- rusqlite由来の失敗を元エラーを保持する `Error::Sql` に統一し、`Busy`・`Conflict`・`RecoveryRequired` は削除した。ボード使用lockの `Locked`、読取専用拒否、形式・入力エラーはSQL分類とは区別する。使用lockの生存期間、BEGIN IMMEDIATE、明示rollback、入力の借用、結果不明時の `Uncertain` とStore停止は維持する。SQLiteが操作失敗時にtransactionを自動rollbackした場合は元のSQLエラーを返し、commit失敗後にtransactionが既に終了して結果を断定できない場合は停止する。
+- `cargo fmt --all`、`cargo test --locked --offline --all-targets`、`cargo clippy --locked --offline --all-targets -- -D warnings` は成功。テストは15件（model 7件、store unit 1件、実SQLite integration 7件）。外部変更検出・marker拒否の3件を削除し、実writer processを未commit更新中にSIGKILLした後、dirty DBと非空journalから通常Storeのopenでフォーム全体を確定済み内容へ戻し、再保存・再openできる回帰テストを追加した。BUSYは分類専用variantではなく元SQLite codeを確認する。SQLITE_FULLはmax_page_countによる注入であり、実filesystemのENOSPCの証明ではない。
+- 別の使い捨てRust consumerから実Storeを実行した。日本語・改行・NUL・チェック状態を持つフォームを作成・編集し、並替と列移動後の全内容を再openで照合した。別processのopenはLockedで拒否。SQLite writerを未commit・dirty pageのdisk spill後にdestructorなしのexit(77)で終了し、DBの変化と非空journalを確認してから通常Storeをopenした。元のフォーム全体が復元されjournalが消え、新規保存・削除・再open後も内容とID継続性を確認した。`CROSS_PROCESS_LOCK_OK`・`FORM_ORDER_REOPEN_OK ids=1,2`・`NATIVE_CRASH_ROLLBACK_AND_RESUME_OK id=3`・`SIMPLIFIED_STORE_CONSUMER_OK`。一時consumer sourceとfixtureは削除済み。
+- specのUS38–40・AC07・範囲・検証方針、ADR 0002、ticket 09と12へ現在の境界を反映した。原資料保全・コピー側修復・修復候補適用・明示再開は延期するが、SQLite標準rollbackとバックアップ復元の退避・中断保護（AC08、ticket 10–12）は維持する。バックアップ・復元・CLI/TUIの実装、実filesystemの容量不足・permission失敗の今回の再検証、電源断・実storage故障は今回の検証に含めない。schema・依存version・featureを変更せず、Statusと受入完了チェックは変更しない。
+
+### 1.0の正常系優先: 全操作失敗後停止・起動検査縮小・backup/restore延期
+
+- 利用者が追加簡素化候補を採用したため、現在の方針をspec・ADR 0002・ticket 09–13へ反映した。バックアップ・復元・退避・中断保護（US41–44、AC08、ticket 10–12）は1.0後へ延期し、ticket 13の依存から外した。以前の「AC08を維持」は履歴であり、現在の範囲ではない。恒久的に簡素なエラー処理のままとする判断ではない。
+- 実装前にlauncher-started sessionの実local Bashでcwd、環境記録/launcherの可読性、launcherの実行可能性、NoNewPrivs=1・Seccomp=2、CURRENT指定の許可/拒否境界を確認した。`ALL_GUARDS_OK`。profile/launcher/権限変更、nested launcher、delegation、旧checkout内容の参照、Git操作、依存追加・取得は行っていない。
+- `src/store.rs` はBEGIN・操作・COMMITのいずれのエラーでも当該Storeを停止し、その後のload/保存を `Stopped` として拒否する。原因別の続行可否判定をなくし、Displayを共通の案内と元の診断詳細へ揃えた。SQLは `Sql` 一分類のまま、rollback失敗等の `Uncertain` は診断用に残す。フォーム検証・入力借用・必要なrollback・commit後だけの確定は維持する。ドラフトの自動ファイル退避・次回起動時復元や原因別の復旧UIは追加しない。
+- `src/store/schema.rs` のDDL全文照合・未知オブジェクト列挙・sqlite_sequence事前点検・integrity_check/foreign_key_checkを削除した。open時は識別子・version等だけを確認し、通常loadでフォーム値・列内順序・項目順序を検証する。不要な全データ事前読込を重ねない。同一識別子を残した外部DDL変更の網羅的拒否は保証せず、外部操作は対象外。SQLite制約・外部キー・transaction・標準hot journal rollback・使用lock・非CREATE open・既存DBの非上書きは維持する。schema/version/依存featureは変更しない。
+- `cargo fmt --all`・`cargo test --locked --offline --all-targets`・`cargo clippy --locked --offline --all-targets -- -D warnings` は成功。16件（model 7、store unit 1、実SQLite integration 8）。SQLITE_FULL、BEGIN BUSY、COMMIT BUSY、存在しないタスク/範囲外移動での停止・rollback・再openと、実processのSIGKILL後のSQLite標準rollbackを検証した。起動時DDL/孤立FK/採番tableの網羅検査を前提にするfixtureは外し、非対応識別子/versionと通常読込時の不正値拒否を残した。
+- 新しいBEGIN失敗テストで、単独実行は成功する一方、process中断テストとの並行実行時だけ破棄直後のopenが `Locked` になる失敗を観測した。並行suiteは9回目で再現し、中断テストを除く30回は成功。fork〜exec間のlock descriptor一時継承を避けるため、integration fixtureの生存期間を共通Mutexで直列化し、通常の並行test harnessのまま全8件を30回連続成功させた（`ISOLATED_FIXTURE_PARALLEL_RUNS_OK count=30`）。製品のlockを弱めたり自動再試行を追加したりしていない。
+- 一時Rust consumerを `cargo run --locked --offline --example v1_simplification_smoke` で実行した。作成・編集・列移動・削除・再openで全Boardを照合し、日本語・改行・NUL・チェック状態を保持した。実SQLite接続によるBEGIN/COMMIT BUSYの注入で、共通案内と `database is locked` の詳細、停止後の同一Store再試行拒否、再open後の確定内容不変、入力保持と明示再保存を確認した。通常loadで不正値を拒否して停止し、非対応versionはopenで拒否した。`V1_SIMPLIFICATION_SMOKE_OK`。一時consumerとfixtureは削除済み。
+- CLI/TUIは今回追加しておらず、実画面の共通エラー表示・フォーム内検証・ドラフト保持は後続接続で確認する。SQLITE_FULLはmax_page_count注入であり、実filesystemのENOSPC/permission試験、電源断、実storage故障、全破損の検出、バックアップ・復元の提供を今回の証拠としない。Statusと受入完了チェックは変更しない。
