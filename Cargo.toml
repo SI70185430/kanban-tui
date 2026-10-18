@@ -6,3 +6,5 @@ license = "MIT"
 
 [dependencies]
 rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }
+ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm"] }
+crossterm = "=0.29.0"

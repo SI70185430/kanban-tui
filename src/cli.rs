@@ -4,7 +4,6 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
-use kanban_tui::model::Column;
 use kanban_tui::store::Store;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -24,7 +23,7 @@ pub(super) fn run() -> Result<()> {
                      初回は保存先を表示し、端末で y を入力した場合だけ作成します。\n\
                      パイプ入力・出力リダイレクトからは新規作成しません。\n\
                      既存ボードのGit除外設定やGit indexは変更しません。\n\
-                     現在はDBの作成・読込まで対応しています。TUIは未実装です。"
+                     通常起動は端末が必要です。現在のTUIは表示・選択のみ対応しています。"
                 );
                 return Ok(());
             }
@@ -78,12 +77,12 @@ pub(super) fn run() -> Result<()> {
         Err(error) => return Err(error.into()),
     };
     let board = store.load()?;
-    println!(
-        "ボードを読み込みました（TUIは未実装）: 未着手 {}件 / 作業中 {}件 / 完了 {}件",
-        board.column(Column::Todo).len(),
-        board.column(Column::InProgress).len(),
-        board.column(Column::Done).len(),
-    );
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err("TUIの起動にはstdin・stdoutともに通常の端末が必要です（--help を参照）".into());
+    }
+    // Keep the Store (and its board-use lock) alive until the TUI exits.
+    crate::tui::run(&project, &board)?;
+    drop(store);
     Ok(())
 }
 

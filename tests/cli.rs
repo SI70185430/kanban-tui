@@ -92,3 +92,17 @@ fn default_project_never_opens_a_parent_board() {
     assert!(!child.join(".kanban-tui").exists());
     assert_eq!(fs::read(project.db()).unwrap(), original);
 }
+
+#[test]
+fn existing_board_requires_a_terminal_and_releases_its_lock_on_refusal() {
+    let project = Project::new();
+    drop(Store::create(&project.0).unwrap());
+    let original = fs::read(project.db()).unwrap();
+    let output = project.command().output().unwrap();
+    assert!(!output.status.success());
+    assert!(!output.stdout.contains(&0x1b));
+    assert_eq!(fs::read(project.db()).unwrap(), original);
+    assert!(!project.0.join(".kanban-tui/.gitignore").exists());
+    let mut store = Store::open(&project.0).unwrap();
+    assert_eq!(store.load().unwrap(), Default::default());
+}

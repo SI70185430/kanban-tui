@@ -71,13 +71,14 @@ Rust・ratatui製の日本語Kanban TUIをLinux x86_64（WSL2を含む）向け�
 
 ## Implementation Decisions
 
-- Rust・ratatuiを使い、正式対応はLinux x86_64とWSL2に限定する。既存の依存固定とlockは再利用候補であり、再構築だけを理由に更新しない。
+- Rust・ratatuiを使い、正式対応はLinux x86_64とWSL2に限定する。TUI依存は利用者承認済みの `ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm"] }` と `crossterm = "=0.29.0"`（既定feature）を使う。新たな依存は実装前にversion・featureを提示して承認を得る。旧checkoutのmanifest・lockをコピーしない。
 - 状態・優先度・チェックリスト・手動順序の不変条件はmodel、SQLite接続・schema・排他・transaction・snapshotは小さなstoreに閉じ込める。SQLをUIへ漏らさず、ORM・汎用Repository層・根拠のないworkerやcacheを追加しない。
 - タイトルはCR/LFを含まない単一行とし、空文字・Unicode空白だけの値を拒否する。有効な入力の前後の空白は除去せず保持する。説明は空欄・複数行を許可する。チェック項目の文言は複数行を許可し、空文字・Unicode空白だけの項目はフォームの確定時にエラーとする。エラーでは文言・チェック状態を含む入力全体を保持し、項目を黙って除外しない。チェックリスト自体が空であることは許可する。
 - 1.0のCLIはproject選択とTUI起動、appは選択・検索・ドラフト・確認の状態遷移、UI/terminalは描画・イベント・サイズ・入力・端末復元を担当する。backup/restoreのCLI振分けは1.0後とし、実装済みの境界と未実装の境界を区別する。
 - CLIは `--project <path>`（省略時はcwd）と `-h` / `--help` を受け付け、projectの親を探索しない。projectは既存directoryに限り、正規化した `.kanban-tui/board.sqlite3` の保存先を表示する。DB不在の場合だけ通常端末の行入力で確認し、`y` / `Y` だけ作成へ進み、それ以外とEOFは取消とする。stdinまたはstdoutが非端末の場合は初回作成を拒否する。既存DBのopen/load失敗から新規作成へ切り替えない。
 - Git除外はCLIの初回作成時のみ `.kanban-tui/.gitignore` に `*` を新規作成する。既存ファイルは上書きせず除外の確認を促す。利用者は既存ボードへの自動補完を採用しなかったため、通常openでは除外ファイルが無くても作成・変更しない。project rootのignoreとGit indexは変更せず、既にtrackedなDBは自動で追跡解除されないと案内する。初回作成失敗後に残ったDB・directory等を自動削除しない。
-- 現在のCLIは上記の起動処理とStore接続を実装し、load結果の3列の件数を表示して終了する。実TUI・タスク入力は次の確認単位。既存DBの実CLI読込・エラー時保護・非対話での作成拒否は確認済み。初回の作成・取消・EOF・除外ファイル作成・既存除外設定の保護・cwdからの再起動は、提示した手順2〜5について利用者が実端末で期待どおりと報告した。sandbox内の `os.openpty()` のEACCESは未解消であり、自動PTY検証の成功とは扱わない。詳細と未検証の境界はticket 01の最新記録を参照する。
+- 現在の通常起動はStoreでloadした後に表示専用TUIへ接続し、件数だけの表示終了は廃止した。既存DBを含めstdin・stdoutの両方が通常端末の場合のみTUIを開始し、helpは非対話でも利用できる。3列・保存済みタスクのタイトル/優先度/チェック完了数、矢印/hjklでの選択とスクロール、日本語help、q/Ctrl-C終了を実装した。操作対象は二重枠、選択タスクは `>` と反転で区別し、長いタイトルは列幅で切り詰める。80列×24行未満では縮小案内を表示して選択/help操作を止め、広げると状態を保って再開する（終了は可能）。表示中はStoreの使用lockを保持する。作成・編集・削除・検索は後続単位。
+- TUIの通常終了・初期化/描画/イベントエラー時に端末復元を試み、Ratatuiのpanic hookも利用する。21件の恒久テストと一時buffer/実CLI smokeに加え、利用者から実端末での手順1〜6がすべて期待どおりと報告を受けた。空ボードの3列表示・列選択・日本語help/復帰・縮小時の案内と拡大後の状態保持・q/Ctrl-C終了・再起動時の確認省略・stty設定復元と入力echoの正常系確認単位を完了とする。タスク入りボードの実画面・スクロール、エラー/panic時の端末復元は未検証であり、タスク作成/保存/再起動は後続単位。利用者確認をagentの自動PTY検証とは扱わない。sandbox内の `os.openpty()` のEACCESは未解消であり、再試行・daemon迂回・権限変更はしない。詳細と検証限界はticket 01の最新記録を参照する。
 - SQLiteはアプリ内に組み込む。Git可読なデータ差分よりtransaction整合性を優先する。
 - タスクとチェックリストのフォーム編集を一つの保存単位とし、DB commit成功後に確定表示へ反映する。失敗時は成功表示・ドラフト消去・部分的な確定表示をしない。
 - 本ツールの二重起動は非待機のボード使用lockで拒否する。他のtoolによるDB操作は対象外とし、外部commit・DB/lock/directoryの差替えを監視しない。使用中にDB・journal・保存directory・lockファイルを外部から編集・削除・置換した場合の整合性は保証しない。専用lockは非協調的な外部toolを排除するものではない。

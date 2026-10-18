@@ -356,3 +356,22 @@ PRAGMA user_version = 1;
 - 手順2では `n`、空入力のEnter、空行でのCtrl+Dによる取消と `.kanban-tui` の未作成を確認。手順3では `y` による初回作成、3列すべて0件の読込、DBの存在、作成された `.gitignore` の内容 `*` を確認。手順4ではprojectをcwdとした再起動で作成確認を繰り返さず、同じ保存先を読み込むことを確認。手順5では既存の独自 `.gitignore` がある別projectで `Y` による作成、注意表示、3列すべて0件の読込、既存設定の保持を確認した。
 - これによりCLIのproject選択・初回確認・既存DB読込の正常系確認単位を完了とする。ticket全体は実TUI・タスク作成・再起動確認が残っており、Status・受入チェックは変更しない。出力だけredirectした場合の拒否と確認待ちの間のDB作成競合は、この手動手順では検証していない。sandbox内のPTY割当て拒否も未解消であり、将来のTUI検証で利用可能とみなさない。
 - 今回の変更はspecと本Commentsへの確認結果の記録のみ。編集前の実local Bash guardは `ALL_GUARDS_OK`。利用者報告の再現目的で既知のPTY拒否を再実行せず、製品code、権限、launcher、依存、Gitには変更を加えていない。手元端末の確認用directoryは削除を指示しておらず、保持したままとする。
+
+### 表示専用ボードTUI: 実装・自動検証完了、実端末確認待ち
+
+- 利用者は、3列と保存済みタスクの表示・矢印/hjkl選択・日本語help・終了・小さい端末での停止/再開・端末復元までの確認単位を承認した。作成・編集・削除・検索・DB書込みは追加しない。通常起動をTUIへ切り替え、既存DBの件数だけを表示して終了する経路は廃止する。既存DBでもstdin/stdoutの両方が通常端末であることをTUI開始前に確認する。引数helpは非対話でも利用できる。
+- 依存は `ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm"] }` と `crossterm = "=0.29.0"`（既定feature）を提示し、必要な間接依存の取得を含めて利用者の明示承認を得た。公式 https://ratatui.rs/installation/ と https://ratatui.rs/installation/feature-flags/ で対応backend・Rust 1.88以上・feature構成を確認。実測Rust 1.98.1/Cargo 1.98.1をそのまま使い、`cargo check --offline --all-targets` で解決できたためnetwork fetchは不要だった。既存rusqliteの指定は変更しない。旧checkoutのmanifest/lockを参照・コピーせず、toolchain install/updateも行っていない。
+- 実装前の実local BashでCURRENTのcwd・環境変数・NoNewPrivs=1/Seccomp=2・prerequisite可読性/実行可能性とfilesystemの許可/拒否境界を確認し、`ALL_GUARDS_OK` を観測した。launcher/profile/権限変更、nested launcher、delegation、既知のPTY拒否の再試行やhost/daemon経由の迂回は行っていない。
+- `src/tui.rs` に表示と入力状態をまとめ、`src/cli.rs` からload済みBoardを渡す。タイトル・優先度（高/中/低）・チェック完了数/総数と列件数を表示し、列内の保存順を保つ。カード文言は読込snapshotから一度だけ準備する。操作対象の列は二重枠、各列の選択タスクは `>` と反転で示し、色に依存しない。長いタイトルは列幅で切り詰める。矢印/hjklは端で停止し、空列で上下移動しても選択を作らない。選択に追従してスクロールし、列ごとの選択位置を保持する。
+- `?` で実装済み操作だけのhelpを表示し、Esc/`?` で戻る。80列×24行未満では縮小案内を表示し、選択とhelp操作を止める。広げると直前の列・選択・help状態で再開する。q/Ctrl-Cによる終了はhelp表示中や小さい端末でも可能。key releaseと未対応修飾キーによる操作を無視する。TUIの生存中はStoreを保持して二重起動防止lockを維持する。
+- 端末処理はRatatuiの初期化・panic hook・復元を使用する。初期化やイベント/描画がエラーでも復元を試み、通常の返却時にはcursor表示も試みる。実端末での復元成功、panic/描画/入力の障害注入、signal強制終了時の復元は今回確認していない。SIGKILL等での復元保証は追加しない。
+- 最終的な `cargo fmt --all -- --check`、`cargo test --locked --offline --all-targets`、`cargo clippy --locked --offline --all-targets -- -D warnings` は成功。恒久テスト21件（model 7、store unit 1、TUI 1、store integration 8、CLI integration 4）。追加したTUIテストは末尾までの選択・スクロール、空列での境界、help/小さい端末での選択停止と再開を検証する。CLIテストは有効な既存DBでも非端末起動を拒否し、DB/除外設定を変更せず使用lockを解放することを確認する。`cargo build --locked --offline` も成功。
+- 一時consumerを `cargo run --locked --offline --example board_display_smoke` で実行し、実Storeで3列に作った日本語タスクを80×24のTestBackendへ描画した。優先度3種・チェック1/2・3列の件数・help・列選択・79×23での停止・100×30への再開・Ctrl-Cキーの終了判定、表示によるDB bytes不変、表示中の使用lock保持を確認した。実binaryでも非端末起動拒否・終了後のlock解放・helpの成功とANSI出力なしを確認し、`SMOKE_OK` を観測した。一時consumerとSQLite fixtureは削除済み。このbuffer出力は実端末の画面・キー受信・resize event・端末復元の証拠ではない。
+- 実端末では専用の `.nono-tmp/tui-check.XXXXXX` projectで、yから空の3列表示、列選択、日本語help/復帰、80×24未満での案内と拡大後の選択保持、q終了と再起動時の確認省略、Ctrl-C終了、終了前後の `stty -g` 一致と通常の入力echoを確認いただく。今回のTUI確認結果はまだ受領していないため確認単位全体の完了を宣言しない。タスク入力/保存/再起動も未実装なのでStatus・受入チェックは維持する。
+- 変更はCargo manifest/lock・binary入口・CLI・TUI・テスト・spec・本Comments。model/store/schema/DB versionとprivate環境記録は変更していない。開発repositoryのGit操作・commit・merge・pushは行っておらず、branchは前作業で作成済みの `ticket-01/tui` のまま。
+
+### 表示専用ボードTUI: 利用者の実端末での正常系確認完了
+
+- 利用者から、提示した手順「1〜6すべて期待どおり」と報告を受けた。専用projectでのyによる初回作成と空の3列表示、矢印/h/lによる操作対象列の移動と空列での上下操作、日本語helpとEsc復帰、80列×24行未満での縮小案内と拡大後の列保持、q終了、再起動時の作成確認省略、Ctrl-C終了、終了前後の `stty -g` 一致と通常の入力echoを確認済みと記録する。これは利用者の実端末による確認結果であり、agentの自動PTY実行結果ではない。
+- 空ボードの表示・選択・help・resize・通常終了と端末復元の正常系確認単位を完了とする。タスク入りボードの実画面/実スクロール、初期化/描画/入力エラーやpanicでの端末復元はこの手順の確認対象ではない。以前のbuffer smokeと実端末の確認範囲を混同しない。タスク作成・保存・再起動の受入確認は残るため、ticket全体のStatus・受入チェックは変更しない。
+- 今回はspecと本Commentsへの結果記録のみ。編集前の実local Bash guardは `ALL_GUARDS_OK`。利用者報告の再確認目的の実行、test/build、既知のPTY拒否の再試行、製品code/依存/権限/launcher/Gitの変更は行っていない。利用者の確認用directoryも削除していない。
