@@ -336,3 +336,23 @@ PRAGMA user_version = 1;
 - 新しいBEGIN失敗テストで、単独実行は成功する一方、process中断テストとの並行実行時だけ破棄直後のopenが `Locked` になる失敗を観測した。並行suiteは9回目で再現し、中断テストを除く30回は成功。fork〜exec間のlock descriptor一時継承を避けるため、integration fixtureの生存期間を共通Mutexで直列化し、通常の並行test harnessのまま全8件を30回連続成功させた（`ISOLATED_FIXTURE_PARALLEL_RUNS_OK count=30`）。製品のlockを弱めたり自動再試行を追加したりしていない。
 - 一時Rust consumerを `cargo run --locked --offline --example v1_simplification_smoke` で実行した。作成・編集・列移動・削除・再openで全Boardを照合し、日本語・改行・NUL・チェック状態を保持した。実SQLite接続によるBEGIN/COMMIT BUSYの注入で、共通案内と `database is locked` の詳細、停止後の同一Store再試行拒否、再open後の確定内容不変、入力保持と明示再保存を確認した。通常loadで不正値を拒否して停止し、非対応versionはopenで拒否した。`V1_SIMPLIFICATION_SMOKE_OK`。一時consumerとfixtureは削除済み。
 - CLI/TUIは今回追加しておらず、実画面の共通エラー表示・フォーム内検証・ドラフト保持は後続接続で確認する。SQLITE_FULLはmax_page_count注入であり、実filesystemのENOSPC/permission試験、電源断、実storage故障、全破損の検出、バックアップ・復元の提供を今回の証拠としない。Statusと受入完了チェックは変更しない。
+
+### CLI: project選択・初回確認・既存DB読込（実対話検証待ち）
+
+- 利用者の次作業指示に従い、`ticket-01/cli` の確認単位として `src/cli.rs` を新規実装し、`src/main.rs` から接続した。標準libraryで引数を処理し、新たなCLI依存は追加しない。`--project <path>` またはcwdを正規化して保存先を表示し、親は探索しない。help、引数不正、存在しないproject、directoryでないprojectを扱う。旧checkout・旧model・旧CLIは参照・再利用していない。
+- 利用者はGit除外を「初回作成時のみ設定」とする案を選択した。新規作成ではStore成功後に `.kanban-tui/.gitignore` を内容 `*` で新規作成し、既存の除外ファイルは上書きせず確認を促す。既存ボードを開く場合は除外ファイルの欠落・内容を自動補完しない。project rootのignoreとGit indexは変更しない。既にtrackedなDBが自動除外されないことをhelpと初回作成時に案内する。
+- DBが不在の場合だけ、stdinとstdoutの両方が通常端末であることを確認し、保存先の作成確認へ進む。`y` / `Y` のみ作成し、それ以外とEOFは取消。非対話からの自動作成用flagは設けない。既存DBではStore::open/loadを用い、形式不正・読込失敗・使用中等を新しい空DBへの置換で回避しない。load後は3列の件数を表示して終了する。実TUI、CLIからのタスク入力、backup/restoreはこの単位に含めない。
+- 作成成功後に除外ファイルの書込み等が失敗すると、作成済みのDBが残る場合がある。エラーを返し、DB・除外ファイル・directoryを自動削除したり、次回openで作成をやり直したりしない。これは保存結果の確認を優先する既存方針に従う。
+- 実装前に環境記録・launcherを読み、実local Bashのcwd、prerequisite可読性・実行可能性、NoNewPrivs=1 / Seccomp=2、CURRENTの環境変数と許可/拒否境界を確認した。`ALL_GUARDS_OK`。launcher/profile/権限の変更、nested launcher、delegationは行っていない。
+- `cargo fmt --all`・`cargo test --locked --offline --all-targets`・`cargo clippy --locked --offline --all-targets -- -D warnings` は成功。19件（既存16件＋実CLI integration 3件）。追加テストは、pipeの `y` で作成しないこと、既存の不正DBを置換せず除外ファイルも作らないこと、cwdの親にボードがあっても探索しないことを確認する。
+- 実CLIの対話smokeを試みたが、Pythonの `os.openpty()` 自体が `PermissionError: [Errno 13] Permission denied` となり、CLIを起動する前に停止した。この経路での実行を繰り返したり、host/daemon・mock端末判定・端末必須条件の緩和で拒否を迂回したりしていない。**初回のy/取消/EOF、初回の除外ファイル作成と既存ファイル非上書き、出力だけredirectした場合の拒否、確認待ちの間のDB作成競合は実対話で未検証**。対話検証には、host側で正規にPTY利用条件を整えて必要なら新launcher sessionで境界を再確認するか、利用者の実端末での確認が必要。権限を自動拡大しない。
+- 現権限で到達可能な経路は別の一時fixtureで実CLIを実行し、`CLI_NONINTERACTIVE_SMOKE_OK_FIXTURES_REMOVED` を得た。helpと引数拒否、pipeのyから作成しないこと、cwd/絶対/相対path・日本語/空白/non-UTF-8 pathでの既存DB読込、親を探索しないことを確認した。既存ボードの除外ファイルが無い場合と独自内容の場合に変更しないこと、fixture Gitのtracked DBとindexのbytes不変、root ignore不変を確認した。2件のタスクを持つDBは検証用SQLで準備し、実CLIで未着手1件・作業中1件・完了0件を観測したもので、CLIからのタスク作成の証拠ではない。
+- 同じ実CLI smokeで、不正DB・非対応version・実permission 000のDB・別processが使用lockを保持する場合を拒否し、各fixtureのDB bytesを保持した。使用lock解放後の再openは成功した。SQL fixtureの準備・fault injectionは、外部toolからのDB操作を製品要件へ戻すものではない。両smokeの一時fixtureは自動削除され、検証用source fileは作成していない。
+- 変更はbinary入口・CLI・CLI integration tests・spec・本Comments。model/store/schema/依存、private環境記録、launcher/profileを変更していない。開発repositoryのGit操作・commit・push、依存取得・install/updateも行っていない（実Git index確認は自動削除するfixture内のみ）。実対話検証が残るため、この確認単位の完了と受入完了は宣言せず、Status・受入チェックは維持する。
+
+### CLI初回起動: 利用者の実端末での正常系確認完了
+
+- 利用者はsandbox権限を変更せず、手元の端末で確認する方法を選択した。ビルド済みbinaryを使い、`.nono-tmp/cli-manual.XXXXXX` 配下の専用projectで確認する手順を提示した。利用者から「2〜5すべて期待どおり」と報告を受けた。以下は利用者による実端末の確認結果であり、agentの自動PTY実行結果ではない。
+- 手順2では `n`、空入力のEnter、空行でのCtrl+Dによる取消と `.kanban-tui` の未作成を確認。手順3では `y` による初回作成、3列すべて0件の読込、DBの存在、作成された `.gitignore` の内容 `*` を確認。手順4ではprojectをcwdとした再起動で作成確認を繰り返さず、同じ保存先を読み込むことを確認。手順5では既存の独自 `.gitignore` がある別projectで `Y` による作成、注意表示、3列すべて0件の読込、既存設定の保持を確認した。
+- これによりCLIのproject選択・初回確認・既存DB読込の正常系確認単位を完了とする。ticket全体は実TUI・タスク作成・再起動確認が残っており、Status・受入チェックは変更しない。出力だけredirectした場合の拒否と確認待ちの間のDB作成競合は、この手動手順では検証していない。sandbox内のPTY割当て拒否も未解消であり、将来のTUI検証で利用可能とみなさない。
+- 今回の変更はspecと本Commentsへの確認結果の記録のみ。編集前の実local Bash guardは `ALL_GUARDS_OK`。利用者報告の再現目的で既知のPTY拒否を再実行せず、製品code、権限、launcher、依存、Gitには変更を加えていない。手元端末の確認用directoryは削除を指示しておらず、保持したままとする。

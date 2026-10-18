@@ -75,6 +75,9 @@ Rust・ratatui製の日本語Kanban TUIをLinux x86_64（WSL2を含む）向け�
 - 状態・優先度・チェックリスト・手動順序の不変条件はmodel、SQLite接続・schema・排他・transaction・snapshotは小さなstoreに閉じ込める。SQLをUIへ漏らさず、ORM・汎用Repository層・根拠のないworkerやcacheを追加しない。
 - タイトルはCR/LFを含まない単一行とし、空文字・Unicode空白だけの値を拒否する。有効な入力の前後の空白は除去せず保持する。説明は空欄・複数行を許可する。チェック項目の文言は複数行を許可し、空文字・Unicode空白だけの項目はフォームの確定時にエラーとする。エラーでは文言・チェック状態を含む入力全体を保持し、項目を黙って除外しない。チェックリスト自体が空であることは許可する。
 - 1.0のCLIはproject選択とTUI起動、appは選択・検索・ドラフト・確認の状態遷移、UI/terminalは描画・イベント・サイズ・入力・端末復元を担当する。backup/restoreのCLI振分けは1.0後とし、実装済みの境界と未実装の境界を区別する。
+- CLIは `--project <path>`（省略時はcwd）と `-h` / `--help` を受け付け、projectの親を探索しない。projectは既存directoryに限り、正規化した `.kanban-tui/board.sqlite3` の保存先を表示する。DB不在の場合だけ通常端末の行入力で確認し、`y` / `Y` だけ作成へ進み、それ以外とEOFは取消とする。stdinまたはstdoutが非端末の場合は初回作成を拒否する。既存DBのopen/load失敗から新規作成へ切り替えない。
+- Git除外はCLIの初回作成時のみ `.kanban-tui/.gitignore` に `*` を新規作成する。既存ファイルは上書きせず除外の確認を促す。利用者は既存ボードへの自動補完を採用しなかったため、通常openでは除外ファイルが無くても作成・変更しない。project rootのignoreとGit indexは変更せず、既にtrackedなDBは自動で追跡解除されないと案内する。初回作成失敗後に残ったDB・directory等を自動削除しない。
+- 現在のCLIは上記の起動処理とStore接続を実装し、load結果の3列の件数を表示して終了する。実TUI・タスク入力は次の確認単位。既存DBの実CLI読込・エラー時保護・非対話での作成拒否は確認済み。初回の作成・取消・EOF・除外ファイル作成・既存除外設定の保護・cwdからの再起動は、提示した手順2〜5について利用者が実端末で期待どおりと報告した。sandbox内の `os.openpty()` のEACCESは未解消であり、自動PTY検証の成功とは扱わない。詳細と未検証の境界はticket 01の最新記録を参照する。
 - SQLiteはアプリ内に組み込む。Git可読なデータ差分よりtransaction整合性を優先する。
 - タスクとチェックリストのフォーム編集を一つの保存単位とし、DB commit成功後に確定表示へ反映する。失敗時は成功表示・ドラフト消去・部分的な確定表示をしない。
 - 本ツールの二重起動は非待機のボード使用lockで拒否する。他のtoolによるDB操作は対象外とし、外部commit・DB/lock/directoryの差替えを監視しない。使用中にDB・journal・保存directory・lockファイルを外部から編集・削除・置換した場合の整合性は保証しない。専用lockは非協調的な外部toolを排除するものではない。
@@ -86,7 +89,7 @@ Rust・ratatui製の日本語Kanban TUIをLinux x86_64（WSL2を含む）向け�
 - 初期schemaは `tasks`（ID・タイトル・説明・所属列・優先度・列内位置）と `checklist_items`（タスクID・項目位置・文言・チェック状態）の2つの業務tableを `STRICT` で定義する。位置は所属列／タスクごとに0始まりの連続整数とし、DB制約で非負・重複不可、storeで連続性を検証する。必須値・固定文字列・チェック状態0/1を制約し、外部キーの `ON DELETE CASCADE` でタスク削除に項目削除を連動させる。Unicode空白などのmodel検証は保存時・読込時に適用し、SQLのtrimや読込時の自動補正で代用しない。具体DDLはticket 01の「初期schema・SQLite設定・依存と次の実装単位の承認」を正とする。
 - 新規DBの識別子は `application_id=0x4B425455`（KBTU）、`user_version=1` とする。open時の識別子・version確認と通常読込時の保存値検証は、完全なschema・破損検査ではない。未知DBへ識別子やschemaを追記して対応形式に変換しない。
 - SQLite設定は `journal_mode=DELETE`・`synchronous=EXTRA`・外部キー有効・busy待機0とし、設定の実効値を確認する。書込みは `BEGIN IMMEDIATE` を用い、操作・commit失敗時は必要なrollbackを明示実行する。SQL由来の失敗は元の `rusqlite::Error` を保持する `Sql` に統一し、BUSYや復旧関連の専用分類を作らない。使用lockの `Locked` と結果不明の `Uncertain` 等は診断用に残すが、BEGIN・操作・COMMITのどこで失敗しても当該Storeを停止し、同一Storeでの読込・保存・再試行を拒否する。呼出側は入力を保持し、保存結果を確認して明示的に開き直す。入力検証はフォーム内、それ以外は共通表示と元の詳細に揃え、原因別の復旧導線を設けない。ドラフトはメモリ内だけで保持し、自動退避ファイルや次回起動時の復元は追加しない。
-- 通常保存コアは新規作成・既存DBの標準rollbackと識別子確認・読込・作成・編集・削除・列移動・並替・チェックリスト一括保存・二重起動防止を実装した。外部変更監視、読取専用事前検査とsnapshot引継ぎ、sidecar一律拒否、復旧marker検査、網羅的な起動時DB検査は削除した。schema/version変更や移行は不要。依存は `rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }` のまま。バックアップ・復元は1.0後、CLI/TUI接続は1.0内の後続単位であり、ticket全体は未完了。検証と限界はticket 01の最新記録を参照する。
+- 通常保存コアは新規作成・既存DBの標準rollbackと識別子確認・読込・作成・編集・削除・列移動・並替・チェックリスト一括保存・二重起動防止を実装した。外部変更監視、読取専用事前検査とsnapshot引継ぎ、sidecar一律拒否、復旧marker検査、網羅的な起動時DB検査は削除した。schema/version変更や移行は不要。依存は `rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }` のまま。バックアップ・復元は1.0後、TUI接続は1.0内の後続単位であり、ticket全体は未完了。検証と限界はticket 01の最新記録を参照する。
 - 1.0後のバックアップ・復元ではlive DBの単純コピーを実装の代用にせず、SQLite Backup API、復元元検査、排他、独立退避、失敗・中断時の保護を改めて設計・検証する。延期した機能を利用者に提供済みと説明しない。
 - commit直後にprocessが停止し画面へ応答できない場合、再起動後の整合したDBを正とする。未commit操作の部分保存を防ぐが、画面へのexactly-once応答や破損storage自体の完全回復は保証しない。
 - GitHub公開配布、MIT、名称候補kanban_tuiを維持する。所有者・認証・公開操作は公開準備で確定し、ローカル候補の検証を公開install成功と読み替えない。
