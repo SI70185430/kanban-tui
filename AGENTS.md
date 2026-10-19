@@ -24,3 +24,11 @@ Triage uses the five canonical role strings. Before assigning a triage status, r
 ### Domain docs
 
 Domain documentation uses a single-context layout: root `GLOSSARY.md` and `docs/adr/`. Before exploring domain concepts or proposing design changes, read `docs/agents/domain.md`.
+
+### Human review workflow
+
+When the user explicitly requests the human review workflow, read
+`docs/agents/agent-code-review-workflow.md` before proceeding.
+Agree on its scope and the current stage, including how to handle existing
+changes. Follow it within that scope until the user explicitly agrees to
+change or end it. Merely reading the workflow does not authorize implementation.
