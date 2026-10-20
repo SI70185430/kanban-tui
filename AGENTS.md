@@ -27,8 +27,11 @@ Domain documentation uses a single-context layout: root `GLOSSARY.md` and `docs/
 
 ### Human review workflow
 
-When the user explicitly requests the human review workflow, read
-`docs/agents/agent-code-review-workflow.md` before proceeding.
+When the user explicitly requests the human review workflow, obtain the
+`AGENT_REVIEW_WORKFLOW` environment variable and read the file it names before
+proceeding. Markdown does not expand environment variables automatically.
+If the variable is unset, empty, or its target is unreadable, stop and report
+before implementation; do not substitute an old workflow copy.
 Agree on its scope and the current stage, including how to handle existing
 changes. Follow it within that scope until the user explicitly agrees to
 change or end it. Merely reading the workflow does not authorize implementation.
