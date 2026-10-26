@@ -19,10 +19,10 @@ use schema::{column_value, position, priority_value};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
-    Io(std::io::Error),
-    Sql(rusqlite::Error),
+    Io(#[from] std::io::Error),
+    Sql(#[from] rusqlite::Error),
     ReadOnly,
     Locked,
     Stopped,
@@ -32,7 +32,7 @@ pub enum Error {
     InvalidPosition,
     /// Commit/rollback was not conclusive. Do not retry automatically or tell
     /// the user that the database is unchanged.
-    Uncertain(Box<Error>),
+    Uncertain(#[source] Box<Error>),
 }
 
 impl fmt::Display for Error {
@@ -62,29 +62,6 @@ impl Error {
                 e.detail(f)
             }
         }
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Io(e) => Some(e),
-            Self::Sql(e) => Some(e),
-            Self::Uncertain(e) => Some(e),
-            _ => None,
-        }
-    }
-}
-
-impl From<std::io::Error> for Error {
-    fn from(error: std::io::Error) -> Self {
-        Self::Io(error)
-    }
-}
-
-impl From<rusqlite::Error> for Error {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::Sql(error)
     }
 }
 

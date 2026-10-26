@@ -384,6 +384,7 @@ dependencies = [
  "crossterm",
  "ratatui",
  "rusqlite",
+ "thiserror",
 ]
 
 [[package]]
