@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -105,4 +106,91 @@ fn existing_board_requires_a_terminal_and_releases_its_lock_on_refusal() {
     assert!(!project.0.join(".kanban-tui/.gitignore").exists());
     let mut store = Store::open(&project.0).unwrap();
     assert_eq!(store.load().unwrap(), Default::default());
+}
+
+#[test]
+fn attached_project_path_selects_the_target_without_creating_a_board() {
+    let project = Project::new();
+    let target = project.0.join("project with spaces");
+    fs::create_dir(&target).unwrap();
+    let mut argument = OsString::from("--project=");
+    argument.push(&target);
+    let output = project.command().arg(argument).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let database = target
+        .canonicalize()
+        .unwrap()
+        .join(".kanban-tui/board.sqlite3");
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains(database.to_str().unwrap())
+    );
+    assert!(!target.join(".kanban-tui").exists());
+    assert!(!project.0.join(".kanban-tui").exists());
+}
+
+#[test]
+fn invalid_arguments_exit_two_on_stderr_without_project_side_effects() {
+    for args in [
+        &["--unknown"][..],
+        &["unexpected"][..],
+        &["--project"][..],
+        &["--project", "--help"][..],
+        &["--project="][..],
+        &["--project", "-missing"][..],
+        &["--project", ".", "--project", "."][..],
+    ] {
+        let project = Project::new();
+        let output = project.command().args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(!output.stderr.is_empty(), "{args:?}");
+        assert_eq!(fs::read_dir(&project.0).unwrap().count(), 0, "{args:?}");
+    }
+}
+
+#[test]
+fn help_exits_successfully_without_project_side_effects() {
+    for args in [
+        &["--help"][..],
+        &["-h"][..],
+        &["--project", "missing", "--help"][..],
+        &["--help", "--unknown"][..],
+    ] {
+        let project = Project::new();
+        let output = project.command().args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{args:?}");
+        assert!(!output.stdout.is_empty(), "{args:?}");
+        assert!(output.stderr.is_empty(), "{args:?}");
+        assert_eq!(fs::read_dir(&project.0).unwrap().count(), 0, "{args:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn project_path_preserves_non_utf8_bytes() {
+    use std::os::unix::ffi::OsStringExt;
+
+    let project = Project::new();
+    let target = project.0.join(OsString::from_vec(b"project-\xff".to_vec()));
+    fs::create_dir(&target).unwrap();
+    let output = project
+        .command()
+        .arg("--project")
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let database = target
+        .canonicalize()
+        .unwrap()
+        .join(".kanban-tui/board.sqlite3");
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains(database.to_string_lossy().as_ref())
+    );
+    assert!(!target.join(".kanban-tui").exists());
+    assert!(!project.0.join(".kanban-tui").exists());
 }
