@@ -26,7 +26,10 @@ pub enum Priority {
     Low,
 }
 
-/// A nonblank title without CR or LF. Valid input is preserved verbatim.
+/// Maximum title length in Unicode scalar values (`char`), including whitespace.
+pub const TITLE_MAX_CHARS: usize = 39;
+
+/// A nonblank title of at most 39 `char`s without CR or LF, preserved verbatim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Title(String);
 
@@ -34,6 +37,7 @@ pub struct Title(String);
 pub enum TitleError {
     Blank,
     LineBreak,
+    TooLong,
 }
 
 impl TryFrom<String> for Title {
@@ -57,6 +61,9 @@ fn validate_title(value: &str) -> Result<(), TitleError> {
     }
     if value.trim().is_empty() {
         return Err(TitleError::Blank);
+    }
+    if value.chars().nth(TITLE_MAX_CHARS).is_some() {
+        return Err(TitleError::TooLong);
     }
     Ok(())
 }
@@ -204,6 +211,38 @@ mod tests {
         let input = "\u{3000} 日本語の作業 \t".to_owned();
         let title = Title::try_from(input).unwrap();
         assert_eq!(title.as_str(), "\u{3000} 日本語の作業 \t");
+    }
+
+    #[test]
+    fn enforces_title_limit_in_chars_and_retains_overlong_input() {
+        for input in [
+            "a".repeat(39),
+            "日".repeat(39),
+            format!("{}e", "e\u{301}".repeat(19)),
+        ] {
+            assert_eq!(Title::try_from(input.clone()).unwrap().as_str(), input);
+            let content = TaskDraft {
+                title: input.clone(),
+                ..TaskDraft::default()
+            }
+            .validate()
+            .unwrap();
+            assert_eq!(content.as_draft().title, input);
+
+            let overlong = format!("{input}追");
+            assert_eq!(Title::try_from(overlong.clone()), Err(TitleError::TooLong));
+            let draft = TaskDraft {
+                title: overlong,
+                description: "保持する説明".to_owned(),
+                ..TaskDraft::default()
+            };
+            let invalid = draft.clone().validate().unwrap_err();
+            assert_eq!(
+                invalid.error,
+                TaskValidationError::Title(TitleError::TooLong)
+            );
+            assert_eq!(invalid.draft, draft);
+        }
     }
 
     #[test]

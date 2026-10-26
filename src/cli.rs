@@ -16,7 +16,7 @@ pub(super) fn parse_args() -> std::result::Result<Option<PathBuf>, clap::Error> 
             "初回は保存先を表示し、端末で y を入力した場合だけ作成します。\n\
              パイプ入力・出力リダイレクトからは新規作成しません。\n\
              既存ボードのGit除外設定やGit indexは変更しません。\n\
-             通常起動は端末が必要です。TUIでは表示・選択に対応しています。",
+             通常起動は端末が必要です。TUIでは表示・選択とタイトルのみのタスク作成に対応しています。",
         )
         .arg(
             Arg::new("project")
@@ -65,7 +65,7 @@ pub(super) fn run(project: Option<PathBuf>) -> Result<()> {
         return Err("TUIの起動にはstdin・stdoutともに通常の端末が必要です".into());
     }
     // Keep the Store (and its board-use lock) alive until the TUI exits.
-    crate::tui::run(&project, &board)?;
+    crate::tui::run(&project, &board, &mut store)?;
     drop(store);
     Ok(())
 }

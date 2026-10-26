@@ -9,8 +9,8 @@
 - [ ] 作業ディレクトリまたは明示projectを対象にし、親を自動探索せず、別projectのボードを混ぜない。
 - [ ] 初回は仕様の保存先を表示して作成または取消でき、取消ではボードを作らない。DBは既定でGit管理対象外とする。
 - [ ] 既存ボードを開ける。存在しないproject・読めない既存DBを空ボードへすり替えない。
-- [ ] 未着手・作業中・完了の固定3列を表示し、必須タイトルのタスクを作成できる。取消では保存しない。
-- [ ] 確定した作成を実SQLiteへ保存し、製品を終了・再起動して同じタスクを確認できる。
+- [x] 未着手・作業中・完了の固定3列を表示し、必須タイトルのタスクを作成できる。取消では保存しない。
+- [x] 確定した作成を実SQLiteへ保存し、製品を終了・再起動して同じタスクを確認できる。
 - [ ] 実CLI/TUIから一時projectへ到達する経路を観測し、再利用の判断、検証結果、未検証事項をCommentsへ記録する。旧側の成功記録を新側の成功としない。
 
 ## Comments
@@ -375,3 +375,72 @@ PRAGMA user_version = 1;
 - 利用者から、提示した手順「1〜6すべて期待どおり」と報告を受けた。専用projectでのyによる初回作成と空の3列表示、矢印/h/lによる操作対象列の移動と空列での上下操作、日本語helpとEsc復帰、80列×24行未満での縮小案内と拡大後の列保持、q終了、再起動時の作成確認省略、Ctrl-C終了、終了前後の `stty -g` 一致と通常の入力echoを確認済みと記録する。これは利用者の実端末による確認結果であり、agentの自動PTY実行結果ではない。
 - 空ボードの表示・選択・help・resize・通常終了と端末復元の正常系確認単位を完了とする。タスク入りボードの実画面/実スクロール、初期化/描画/入力エラーやpanicでの端末復元はこの手順の確認対象ではない。以前のbuffer smokeと実端末の確認範囲を混同しない。タスク作成・保存・再起動の受入確認は残るため、ticket全体のStatus・受入チェックは変更しない。
 - 今回はspecと本Commentsへの結果記録のみ。編集前の実local Bash guardは `ALL_GUARDS_OK`。利用者報告の再確認目的の実行、test/build、既知のPTY拒否の再試行、製品code/依存/権限/launcher/Gitの変更は行っていない。利用者の確認用directoryも削除していない。
+
+### タイトルのみのタスク作成: 実装・buffer/実DB確認、実端末確認待ち
+
+- 利用者は、選択列でタイトルのみを入力・保存し、再起動後の保持まで確認する単位を承認した。優先度は中、説明は空欄、チェック項目は0件。説明・優先度・チェック項目の入力、編集・削除・列移動・検索は今回追加しない。
+- 実装前に現行環境記録とreadableなprofileを確認し、実local BashでNoNewPrivs=1/Seccomp=2、repo匿名書込成功、profile・legacy・reviewsの書込拒否を確認した（`ALL_GUARDS_OK`）。profile・権限・起動条件は変更していない。
+- `src/tui.rs` に作成フォームと保存処理を追加し、CLIから生存中のStoreを借用する。nで開き、選択列末尾へEnterで保存、Escで取消、Backspaceで末尾削除。入力中のq/hjkl/?は文字として扱う。小さい端末ではドラフトを保持して入力を停止する。Ctrl-Cは終了し、未保存入力が失われることを案内する。
+- model検証エラーではタイトルを保持して修正可能。Storeへの保存と再読込が成功した後だけフォームを閉じて新規タスクを選択表示する。保存/再読込失敗では入力と共通案内・診断詳細を保持し、Enterを含む後続のDB操作を停止する。失敗画面のEsc/Ctrl-Cは終了。commit後の再読込失敗も成功表示せず、DB不変を断言しない。ドラフトの自動退避・再起動時復元は追加しない。
+- 初回検証はリンカーが `/tmp` の一時ファイル作成をPermission deniedで拒否されて停止した。`nono why --self --path /tmp --op write` はALLOWEDを返し、原因は未確定。権限を変更せず既存のrepo内 `.nono-tmp` をTMPDIRに指定した実行で `cargo test --locked --offline --all-targets` 23件、`cargo clippy --locked --offline --all-targets -- -D warnings`、`cargo build --locked --offline` が成功。`cargo fmt --all` も実行した。
+- 恒久回帰テストは、空白だけの入力保持→取消、q/?を含む日本語タイトルの保存と再open、選択列の保持、未確定ドラフトの取消、BEGIN BUSY時の入力保持・虚偽の表示更新なし・再試行禁止を確認する2件を追加した。
+- 一時consumerで実入力handlerと80×24のTestBackendを使い、フォーム・保存後ボード・BUSY失敗画面を描画した。日本語・前後空白・q/?、Backspace、縮小時の保存停止と入力保持、取消、実SQLite保存・再open、優先度中/説明空欄/項目0件、失敗時の診断と入力保持・再保存禁止を確認し、`TITLE_CREATION_BUFFER_STORE_REOPEN_SMOKE_OK` を得た。実binaryの `--help` も成功した。consumer初回はBufferのDisplay未実装でcompile失敗し、次は全角文字の後続セルを誤って文字列化したassertionで失敗した。全角セル幅を考慮した抽出に直して成功したもので、失敗を成功扱いしない。
+- 一時consumerと失敗分を含むfixtureは削除する。既知のPTY割当て拒否を再試行せず、今回のbuffer出力を実端末のキー受信・日本語IME・描画・再起動表示・端末復元の証拠とは扱わない。実端末ではn→空入力保存エラー→日本語入力→保存→終了/再起動保持、取消後にタスクが増えないことを確認いただく。実端末確認前にticket全体の完了・受入チェックを変更しない。依存・model/store/schema・sandbox設定・Git commit/pushは変更していない。
+
+### タイトル作成の実端末確認完了・操作対象列だけの選択強調へ修正
+
+- 利用者から、直前に提示した実端末操作が「全てＯＫ」と報告を受けた。専用projectの初回作成、作業中列での空入力保存エラー、日本語タイトル入力・保存表示、入力取消でタスクが増えないこと、終了・再起動後のタイトルと列の保持を確認済みとして、対応する受入項目2件をチェックした。これは利用者の実端末報告であり、agentによる再実行ではない。その他の受入項目とStatusの全体判定は今回変更しない。
+- 同時に「各列でタスクが1つずつ光るのは気になる」との指摘を受けた。各列のListStateの選択を全列で描画していたためであり、今後の機能追加待ちとはせず今回修正した。操作対象列だけに反転と `>` を表示し、非操作列は選択なしの一時ListStateで描画する。記憶済みの選択位置・スクロール位置は変更せず、戻った際に復元する。記号分の余白は全列に確保し、列切替でタイトルの横位置がずれないようにした。操作helpも同じ説明へ更新した。
+- 編集前に現行環境記録・readableなprofileを読み、実local Bash guardは `ALL_GUARDS_OK`。既存sandbox sessionを継続し、profile・権限・起動条件は変更していない。
+- 恒久回帰テストは修正前に `column 1 reversed highlight` で失敗した。修正後は操作対象列だけの反転/記号、列移動、非操作列の選択・スクロール保持、戻った際の復元を確認して成功。実Storeに各列の日本語タスクを保存した一時consumerでも実入力handlerと80×24のTestBackendを動かし、3列を順に選択して反転列が `[0]` → `[1]` → `[2]`、記号は常に1件であることと描画内容を確認し、`ACTIVE_COLUMN_HIGHLIGHT_SMOKE_OK` を得た。実端末表示の証拠とは扱わない。
+- `cargo fmt --all` 実行済み。一時consumer込みでは28テストが成功した後、そのconsumerだけのClippy needless_range_loopで停止した。smoke確認済みのconsumerと失敗した回帰テストのfixtureを削除し、最終製品targetで `cargo test --locked --offline --all-targets` 24件、`cargo clippy --locked --offline --all-targets -- -D warnings`、`cargo build --locked --offline` が成功した（TMPDIRは既存repo内 `.nono-tmp`）。
+- 今回の強調修正後の実端末表示は未確認。既知のPTY拒否は再試行していない。製品変更はTUIの描画・help・回帰テストだけで、保存内容・依存・schema・sandbox設定は不変。Git commit/pushは行っていない。
+
+### レビュー質問対応: 非端末起動エラーのhelp誘導を削除
+
+- 利用者の明示承認により、`src/cli.rs:81` の末尾 `（--help を参照）` のみ削除した。端末必須条件と引数helpは変更しない。レビューコメントは保持する。
+- 編集前に現行環境記録・profileを読み、実local BashでCURRENTの許可/拒否境界を確認した（`IMPLEMENTATION_GUARDS_OK`）。profile・権限・起動条件は変更していない。
+- `cargo build --locked --offline` 成功。一時consumerで実Storeから専用ボードを作り、実binaryを非端末で起動した。終了失敗と `TUIの起動にはstdin・stdoutともに通常の端末が必要です` の表示、help誘導がないことを確認した（`TERMINAL_MESSAGE_SMOKE_OK`）。一時consumer・ボードは削除済み。恒久的な文言固定テストは追加しない。
+- graphify生成物はレビュー中の固定を維持し、再生成していない。この変更によりCLIの記録済みhashとは一致しないため、現在のCLIについて生成物は古い。新しいレビュー準備完了とは扱わず、解説は実コードを根拠に継続する。
+
+### レビュー質問対応: 画面側のDB操作停止フラグを明確化
+
+- 利用者の明示承認により、`BoardView.stopped` を `db_operations_stopped` へ改名した。初期化・操作制限・失敗時更新・描画・既存テストの参照を更新し、動作と `Store.stopped` は変更しない。tuicrコメントは保持する。
+- 編集前に環境記録とprofileの可読性、CURRENTの許可/拒否境界を確認した（`IMPLEMENTATION_GUARDS_OK`）。既存sandbox sessionを継続し、権限・profile・起動条件は変更していない。
+- `cargo test --locked --offline --all-targets` は24件成功。既存の実SQLite保存失敗テストを含む。改名のみのため新しいテストや実端末smokeは追加していない。
+- graphify生成物は再生成せず固定を維持した。今回のTUI変更も未反映のため、現在のソースの根拠として利用せず、実コードで解説を継続する。
+
+### レビュー質問対応: カード表示用の変数名を明確化
+
+- 利用者の明示承認により、`src/tui.rs:86-97` の `cards` 内のローカル変数 `draft` を `fields` へ改名し、その参照4箇所も更新した。未保存データという誤解を避けるための命名変更のみで、動作・モデル型・`as_draft()` APIは変更しない。tuicrコメントは保持する。
+- 編集前に環境記録・profileの可読性とCURRENTの許可/拒否境界を確認した（`IMPLEMENTATION_GUARDS_OK`）。sandbox設定・起動条件は変更していない。
+- `cargo test --locked --offline --all-targets` は24件成功。改名のみで、新規テスト・実端末smokeは追加していない。
+- graphify生成物は再生成していない。現在のソースとは対応しないため、解説は引き続き実コードを根拠とする。
+
+### レビュー質問対応: タイトルの共通上限を39 charに統一
+
+- 利用者が「入力上限も39個」を選び、タイトル共通ルールへの適用と想定動作を承認した。modelの共通検証は空白・結合文字を含むRust `char` 39個を上限とする。40個以上は `TitleError::TooLong` で拒否し、ドラフトを保持する。既存DBの長いタイトルもloadで拒否し、自動切詰め・移行はしない。
+- TUIでは40個目を追加せず「タイトルは39文字まで」を表示する。Backspaceで警告を解除して再入力できる。末尾表示用のchar走査・byte境界計算を削除し、タイトル全体をフォームに渡す。共通定数を入力と保存エラー表示で共有する。依存・schema・sandbox設定・tuicrコメントは変更しない。
+- 編集前に環境記録・profileの可読性とCURRENTの許可/拒否境界を確認した（`IMPLEMENTATION_GUARDS_OK`）。既存sandbox sessionを継続した。
+- `cargo fmt --all` と `cargo test --locked --offline --all-targets` を実施し、27件成功。追加3件はmodelのASCII/日本語/結合文字境界と入力保持、TUIの上限拒否→削除→再入力→保存、SQLite再読込と上限超過の保存値を黙って変更しないことを確認する。
+- 一時exampleで実入力handler・Ratatui TestBackend（80×24）・SQLiteを接続した。日本語39個すべての描画、40個目拒否と警告表示、Backspaceで解除、再入力・保存・再openで39個保持を確認した。一時exampleは削除済み。実端末の表示・入力は未確認で、既知のPTY拒否は再試行・迂回していない。
+- graphifyはこの記録を含む現在のコード・資料の増分更新と鮮度照合を行う。結果は `graphify-out/REVIEW_FRESHNESS.json` と作業報告を参照する。更新に失敗した場合はレビュー準備完了と扱わない。
+
+### レビュー補足対応: タイトル上限を入力時ではなく保存時に検証
+
+- 利用者が「入力できる」は「保存できる」の意味だったと訂正し、入力欄には記述でき、決定時に警告して保存を拒否する方式を指定した。直前の40個目拒否を撤去し、文字入力は末尾への追加と警告解除だけにする。共通モデルの39 char上限と既存DBの検証は変更しない。
+- Enter時の既存共通検証により、上限超過では入力全体を戻して警告し、DBへ書き込まず編集を継続できる。Backspaceで修正後に再度Enterで保存する。依存・schema・sandbox設定・tuicrのコメントと状態は変更しない。
+- 実装前の環境記録・profile可読性とCURRENT境界確認は成功した。`cargo fmt --all`、`cargo test --locked --offline --all-targets`（27件成功）、`cargo clippy --locked --offline --all-targets -- -D warnings` が成功した。既存TUI境界テストを保存時拒否・全文保持・DB未作成・修正保存の回帰テストへ更新した。
+- 一時exampleで実handler・Ratatui TestBackend（80×24）・SQLiteを接続し、日本語40文字の保持、Enter前の警告なし、Enter後の警告描画・DB空・全文保持・編集継続、Backspaceで39文字へ修正して保存・再open後の一致を確認した。描画検査は最初に全角セルの空白を除かず比較して失敗し、検査側で空白セルを除いて確認した。実端末の入力・描画は未検証。既知のPTY拒否を再試行・迂回しない。
+- 表示は既存の枠内クリップを維持する。80列では全角39文字が見え、40文字目もドラフトには残る。長い入力の横スクロールや末尾切出しは追加しない。一時example・検証fixtureは作業後に削除する。
+- このコード・資料を含むgraphifyのプロジェクト全体増分更新とmanifest照合の結果は `graphify-out/REVIEW_FRESHNESS.json` および作業報告を参照する。ticket全体のStatusは変更しない。
+
+### 合意した外部ライブラリの採用: タイトル編集・CLI・エラー型
+
+- 利用者との設計確認と「次へ」に基づき実装した。実装前に環境記録とprofileを読み、同じsandbox sessionの許可/拒否境界を再確認した（`IMPLEMENTATION_SANDBOX_GUARDS_OK`）。process ancestryは `omp <- nono <- bash <- zsh <- herdr`。sandbox設定・旧checkout・tuicrのコメント/状態は変更しない。
+- `ratatui-textarea =0.9.2`（既定crossterm）、`clap =4.6.7`（既定feature、deriveなし）、`thiserror =2.0.21`（既定feature）を追加しCargo.lockを更新した。タイトルは単一行の途中編集・選択・横スクロール・Undo/Redoに移行し、独自の末尾専用入力を置き換えた。Ctrl-C/X/VはOS非連携のアプリ内部クリップボードを使い、コピーは選択を保持する。フォーム中のCtrl-Cは終了せず、フォーム外はhelp中も終了する。履歴はフォーム単位、クリップボードは起動単位。
+- 保存時の39 char検証を維持し、検証失敗では同じeditorを保持する。DB失敗では編集・保存・Undo/Redoを停止し、移動・選択・コピーとEsc終了を許可する。小さい画面でも同様に編集・保存を止め、コピー・Escを妨げない。CR/LFを含むbracketed pasteは入力・選択・履歴を変更せず全体拒否する。対応イベントを送らない端末へのタイミング推測は追加しない。Unicodeスカラー単位と選択置換2段階Undoは合意したライブラリ仕様を使う。
+- clap標準へ切り替え、`--project=<path>` と非UTF-8 pathを扱う。help終了0、英語の引数エラーはstderr/終了2、アプリの実行時エラーは従来どおり終了1。既存のproject選択・初回作成確認・DB失敗時保全・Git除外方針は維持した。thiserrorはsource/Fromの定型実装だけを置き換え、手書きDisplay・共通接頭辞・停止方針を残した。
+- `cargo fmt --all`、`cargo test --locked --offline --all-targets` は47件成功、`cargo clippy --locked --offline --all-targets -- -D warnings` は成功した。初回検証でclapの値欠落時helpを成功とする誤ったテスト期待と、既存sourceがBox型を返す点を誤ったテストを修正した。ライブラリの標準動作や既存エラー契約をそのために変更していない。
+- 一時exampleで実handler・80×24 TestBackend・SQLiteを接続し、途中編集、選択維持コピー、フォーム間クリップボード、Undo/Redo、改行貼付の全体拒否、40文字保存拒否→39文字修正→保存/再open、警告とタイトルのbuffer描画を確認した。全角セルの空白を除く検査側の修正後に成功した。入れ子Uncertainでも共通接頭辞が一度だけとなることを確認した。実binaryでもhelp終了0、`--project --help` の値欠落と重複指定の終了2/英語stderrを確認した。一時exampleとそのfixtureは削除した。
+- 実端末の入力・字幅・横スクロールの見え方、通常/異常終了時のbracketed paste解除と端末復元は未検証。既知のPTY拒否は再試行・迂回しない。graphifyは再生成しておらず、この変更後のコード・資料に対して古い。現在の実装と検証結果は実コードと上記の実行を根拠とする。ticket全体のStatusは変更しない。

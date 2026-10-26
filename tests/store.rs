@@ -70,6 +70,73 @@ fn form(title: &str, priority: Priority) -> TaskContent {
 }
 
 #[test]
+fn store_errors_preserve_typed_causes_through_uncertain_results() {
+    use std::error::Error as _;
+
+    let io_error: Error = std::io::Error::from(std::io::ErrorKind::PermissionDenied).into();
+    let uncertain = Error::Uncertain(Box::new(io_error));
+    let nested = uncertain
+        .source()
+        .unwrap()
+        .downcast_ref::<Box<Error>>()
+        .unwrap();
+    assert_eq!(
+        nested
+            .source()
+            .unwrap()
+            .downcast_ref::<std::io::Error>()
+            .unwrap()
+            .kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+
+    let sql_error: Error = rusqlite::Error::InvalidQuery.into();
+    assert!(matches!(
+        sql_error
+            .source()
+            .unwrap()
+            .downcast_ref::<rusqlite::Error>(),
+        Some(rusqlite::Error::InvalidQuery)
+    ));
+    assert!(Error::Stopped.source().is_none());
+}
+
+#[test]
+fn title_boundary_survives_reopen_and_overlong_stored_titles_are_not_truncated() {
+    let project = Project::new();
+    let title = "日".repeat(39);
+    let mut store = Store::create(project.path()).unwrap();
+    store
+        .create_task(Column::Todo, &form(&title, Priority::Medium))
+        .unwrap();
+    drop(store);
+    let mut store = Store::open(project.path()).unwrap();
+    assert_eq!(
+        store.load().unwrap().column(Column::Todo)[0]
+            .content()
+            .as_draft()
+            .title,
+        title
+    );
+    drop(store);
+
+    let overlong = format!("{title}追");
+    let connection = Connection::open(project.db()).unwrap();
+    connection
+        .execute("UPDATE tasks SET title = ?1", [&overlong])
+        .unwrap();
+    drop(connection);
+    let mut store = Store::open(project.path()).unwrap();
+    assert!(matches!(store.load(), Err(Error::InvalidData(_))));
+    drop(store);
+    let connection = Connection::open(project.db()).unwrap();
+    let stored: String = connection
+        .query_row("SELECT title FROM tasks", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(stored, overlong);
+}
+
+#[test]
 fn saves_whole_forms_and_manual_order_across_reopen_without_reusing_ids() {
     let project = Project::new();
     let mut store = Store::create(project.path()).unwrap();
