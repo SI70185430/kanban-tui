@@ -1,20 +1,20 @@
-# 12: 復元中断・退避失敗からの回復
+# 12: Recovery from interrupted restores and safekeeping failures
 
-**What to build:** 復元・退避の失敗や実process中断でも、元DB・退避・回復に必要な証拠を保護し、製品CLIで安全に再開できる。[仕様](../spec.md)のAC08の失敗・中断部分に対応する。
+**What to build:** Protect the original DB, independently preserved DB, and evidence needed for recovery when restoration or safekeeping fails or the real process is interrupted, and allow safe resumption through the product CLI. Covers the failure and interruption part of AC08 in [the spec](../spec.md).
 
-**Blocked by:** 11: 検証・独立退避を伴う復元。
+**Blocked by:** 11: Restore with validation and independent safekeeping.
 
 **Status:** ready-for-agent
 
-**Scope:** 利用者の追加承認により1.0後へ延期。バックアップ・復元と一体の将来要件であり、1.0の完了条件・統合確認の前提ではない。
+**Scope:** Deferred until after 1.0 with additional user approval. This is a future requirement coupled with backup and restore, not a 1.0 completion criterion or a prerequisite for integration verification.
 
-## 1.0後の検討要件
+## Requirements to consider after 1.0
 
-- [ ] 退避中の実容量不足・permission失敗で、元DBを先に置換せず既存データを保護する。
-- [ ] 退避・置換・完了通知の境界で製品processを実際に停止し、元DB・退避・回復証拠の状態と再開動作を確認する。
-- [ ] 失敗・中断後の起動で不整合を成功と表示せず、必要な回復情報を残して利用者へ示す。
-- [ ] 再開は保護された元DB・退避を黙って上書きせず、検証済みの整合したボードへ到達する。破損storage自体の完全回復を保証しない。
-- [ ] 実CLIによる中断・失敗・再開とDB内容をCommentsへ記録する。回復記録を手動配置する既存テストと実中断の証拠を区別する。
+- [ ] Protect existing data during actual disk-full and permission failures while preserving the DB independently; do not replace the original DB first.
+- [ ] Actually terminate the product process at the boundaries of safekeeping, replacement, and completion notification. Check the states of the original DB, independently preserved DB, and recovery evidence, and check resumption behavior.
+- [ ] On startup after failure or interruption, do not report an inconsistent state as success. Retain the necessary recovery information and show it to the user.
+- [ ] Resumption must not silently overwrite the protected original DB or independently preserved DB, and must reach a validated, consistent board. Do not guarantee complete recovery of damaged storage itself.
+- [ ] Record interruption, failure, resumption, and DB contents observed through the real CLI in Comments. Distinguish existing tests that manually place recovery records from evidence of actual interruption.
 
 ## Comments
 

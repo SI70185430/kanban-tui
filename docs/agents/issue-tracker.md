@@ -13,7 +13,7 @@ Issues and specs for this repo live as Markdown files in `.scratch/`.
 ## Local records and publication
 
 - Local Markdown paths and normally append-only ticket Comments remain the source of truth; a local path does not imply that a record is private or publishable. The narrowly user-approved initial-publication sanitization exception for existing Comments is defined in the spec below.
-- The current publication policy is canonical in [the spec](../../.scratch/kanban-v1/spec.md), under “現行：root維持・単一Gitの公開方針”. It supersedes the separate internal/product Git and layout proposals.
+- The current publication policy is canonical in [the spec](../../.scratch/kanban-v1/spec.md), under “Current: publication policy with the existing root and a single Git repository (adopted 2026-10-14)”. It supersedes the separate internal/product Git and layout proposals.
 - Before selecting records for public history, classify and sanitize their contents and references, then obtain publication review. Curated specs, tickets, and decisions are candidates, not automatic inclusions; private originals and raw conversations remain excluded as specified there. Publication policy or sanitization permission does not authorize Git operations.
 
 ## When a skill says "publish to the issue tracker"

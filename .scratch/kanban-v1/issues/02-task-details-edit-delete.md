@@ -1,13 +1,13 @@
-# 02: 詳細・編集・確認付き削除
+# 02: Task details, editing, and confirmed deletion
 
-**What to build:** ボードからタスクの詳細を開き、タイトルと複数行説明を編集・確定し、確認して削除できる。入力途中や取消を保存しない。[仕様](../spec.md)のAC02、AC07に対応する。
+**What to build:** Open task details from the board, edit and confirm the title and multiline description, and delete a task with confirmation. Do not save in-progress input or cancelled changes. Covers AC02 and AC07 in [the spec](../spec.md).
 
-**Blocked by:** 01: 初回起動からタスク作成・再起動まで。
+**Blocked by:** 01: First launch, task creation, and restart.
 
 **Status:** ready-for-agent
 
-- [ ] Enterとoで同じタスクの専用詳細画面を開き、タイトルと任意の複数行説明を確認できる。
-- [ ] 作成・編集フォームでTabにより項目を移動し、Ctrl+sで一操作として保存する。必須タイトルを満たさない入力は確定しない。
-- [ ] 編集途中は保存せず、未保存変更の取消時に破棄確認する。確認を取消した場合はドラフトへ戻り、破棄した場合も保存済みデータを変更しない。
-- [ ] 削除前に確認し、取消ではタスクを残す。確定した編集・削除は再起動後にも反映される。
-- [ ] 実TUIで編集・取消・削除を行い、終了・再起動後の実SQLite内容と照合して結果と未検証事項をCommentsへ記録する。
+- [ ] Use Enter and o to open the same task's dedicated details screen and view its title and optional multiline description.
+- [ ] In multi-field creation and editing forms, use Tab to move between fields and Ctrl+s to save as one operation; Enter in the description field inserts a newline. The current title-only creation form uses Enter to save instead. Do not confirm input that fails the required-title rule.
+- [ ] Do not save edits in progress, and ask for discard confirmation when cancelling unsaved changes. Cancelling the confirmation returns to the draft; discarding must not change saved data.
+- [ ] Confirm before deletion and retain the task if cancelled. Confirmed edits and deletions remain reflected after restart.
+- [ ] Exercise editing, cancellation, and deletion in the real TUI, compare against real SQLite contents after exit and restart, and record results and unverified items in Comments.

@@ -1,33 +1,33 @@
 # kanban_tui
 
-個人がプロジェクトごとの作業を管理するKanbanの用語。
+Kanban terminology for individuals managing their work by project.
 
 ## Language
 
-**タスク（Task）**:
-利用者が進捗を管理する一つの作業。開発を進めるticketとは別の概念。
-_Avoid_: TODO（タスク全体の名称として）、開発ticket
+**Task (タスク)**:
+A unit of work whose progress the user tracks. Distinct from a ticket used to develop the product.
+_Avoid_: TODO (as a name for the task as a whole), development ticket
 
-**ボード（Board）**:
-一つのプロジェクトのタスクを、進捗別の列に並べた管理単位。
-_Avoid_: プロジェクト（ボードそのものの名称として）
+**Board (ボード)**:
+A unit for managing one project's tasks, arranged in columns by progress.
+_Avoid_: Project (as a name for the board itself)
 
-**列（Column）**:
-同じタスクの状態を持つタスクを並べるボード内の区分。未着手・作業中・完了の三つがある。
-_Avoid_: レーン
+**Column (列)**:
+A section of a board containing tasks with the same task status. The three columns are Not Started (未着手), In Progress (作業中), and Done (完了).
+_Avoid_: Lane
 
-**タスクの状態（Task Status）**:
-タスクの進捗を表す未着手・作業中・完了の区分で、所属する列と一致する。開発ticketのtriage状態とは別の概念。
-_Avoid_: 承認状態、triage状態
+**Task Status (タスクの状態)**:
+A task's progress category: Not Started (未着手), In Progress (作業中), or Done (完了), matching the column it belongs to. Distinct from a development ticket's triage status.
+_Avoid_: Approval status, triage status
 
-**優先度（Priority）**:
-タスクの重要さを示す高・中・低の区分。列内の手動の並び順とは別の概念。
-_Avoid_: 順位
+**Priority (優先度)**:
+A task's importance category: High (高), Medium (中), or Low (低). Distinct from its manual ordering within a column.
+_Avoid_: Rank
 
-**チェックリスト（Checklist）**:
-一つのタスクに属する、一階層の確認項目の一覧。項目のチェック状態とタスクの状態は独立している。
-_Avoid_: サブタスク
+**Checklist (チェックリスト)**:
+A single-level list of items to check, belonging to one task. Item checked states are independent of task status.
+_Avoid_: Subtask
 
-**チェック項目（Checklist Item）**:
-チェックリストに含まれる、文言とチェック状態を持つ一つの確認事項。独自のタスクの状態や優先度を持つタスクではない。
-_Avoid_: 子タスク
+**Checklist Item (チェック項目)**:
+One item in a checklist, with label text and a checked state. Not a task with its own task status or priority.
+_Avoid_: Child task

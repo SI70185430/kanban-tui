@@ -1,13 +1,13 @@
-# 04: 優先度とカード表示
+# 04: Task priority and card display
 
-**What to build:** タスクの優先度を高・中・低で表示・編集し、手動順序とは独立して保存する。[仕様](../spec.md)のAC03、AC07に対応する。
+**What to build:** Display and edit task priority as High, Medium, or Low, and persist it independently of manual ordering. Covers AC03 and AC07 in [the spec](../spec.md).
 
-**Blocked by:** 02: 詳細・編集・確認付き削除。
+**Blocked by:** 02: Task details, editing, and confirmed deletion.
 
 **Status:** ready-for-agent
 
-- [ ] 新しいタスクの優先度を中とし、フォームで高・中・低へ変更できる。
-- [ ] カードと詳細に保存された優先度を表示する。
-- [ ] 優先度変更ではタスクの所属する列と手動順序を変更せず、自動sortを導入しない。
-- [ ] 優先度を含むフォームの取消では保存値を変えず、確定した変更は再起動後も保持する。
-- [ ] 実TUIで順序の異なる複数タスクの優先度を変更・取消し、再起動後の優先度と順序を確認してCommentsへ記録する。
+- [ ] Default new tasks to Medium priority and allow changing it to High, Medium, or Low in the form.
+- [ ] Display saved priority on cards and in task details.
+- [ ] Changing priority must not change the task's column or manual ordering, and must not introduce automatic sorting.
+- [ ] Cancelling a form that includes priority must not change saved values. Retain confirmed changes after restart.
+- [ ] Change and cancel priority edits for multiple tasks with different manual ordering in the real TUI. Check priorities and ordering after restart, and record the results in Comments.

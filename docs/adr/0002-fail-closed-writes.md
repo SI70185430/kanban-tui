@@ -1,7 +1,7 @@
-# 1.0は正常系を優先し、失敗後停止と最小限のDB検査に絞る
+# Prioritize the happy path for 1.0, limiting safeguards to stopping after failure and minimal database checks
 
-1.0は単一toolでの正常利用を早く成立させるため、二重起動防止・一操作のtransaction・明示rollback・commit成功後だけのUI反映を維持し、Store操作の失敗は原因によらず当該Storeの停止へ統一する。入力検証はフォーム内に残し、それ以外は共通のエラー表示と元の診断詳細を用い、ドラフトをメモリに保持して自動再試行・同一Storeでの続行を行わない。
+To establish normal use with a single tool quickly, 1.0 retains prevention of simultaneous instances, a transaction for each operation, explicit rollback, and UI updates only after a successful commit. Any Store operation failure, regardless of cause, stops use of the affected Store. Keep input validation within forms; otherwise, use a common error display with the original diagnostic details, retain drafts in memory, and neither retry automatically nor continue using the same Store.
 
-通常openはCREATEなしで識別子・version等を確認し、保存値は通常読込時にmodelと順序の不変条件を検証する。DDL全文照合・未知オブジェクト列挙・採番table事前点検・起動時integrity_check/foreign_key_checkは行わず、同一識別子の外部改変を網羅的に拒否できないtrade-offを受け入れる。非対応の識別子・versionは拒否し、自動移行や破損DBの空DBへの置換は行わない。
+On normal open, check the identifier, version, and related metadata without CREATE; validate stored values against model and ordering invariants during normal reads. Do not compare full DDL text, enumerate unknown objects, precheck sequence tables, or run integrity_check/foreign_key_check at startup. Accept the trade-off that external modifications retaining the same identifier cannot be exhaustively rejected. Reject unsupported identifiers and versions; do not migrate automatically or replace a corrupt database with an empty one.
 
-SQLite標準のhot journal rollbackは維持し、形式確認前にもDB/journalのbytesが変わり得る。外部操作の監視・独自DB復旧に加え、バックアップ・復元と退避・中断保護も1.0後へ延期する。これは恒久的な機能削減ではなく、利用者が承認した1.0の範囲変更であり、以前の判断・検証はticket 01のCommentsに履歴として保持する。
+Retain SQLite's standard hot journal rollback, which may change database or journal bytes even before format checks. Defer monitoring of external operations, custom database recovery, backup, restore, data safekeeping, and interruption protection until after 1.0. This is a user-approved change to the scope of 1.0, not a permanent feature reduction; earlier decisions and verification remain as history in ticket 01's Comments.

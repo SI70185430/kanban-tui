@@ -1,21 +1,21 @@
-# 11: 検証・独立退避を伴う復元
+# 11: Restore with validation and independent safekeeping
 
-**What to build:** TUI終了後、検証済みbackupを製品CLIから復元し、復元前のDBを独立した退避先から確認できる。旧snapshotの実装は再利用しない。[仕様](../spec.md)のAC08のrestore部分に対応する。
+**What to build:** After the TUI exits, restore a validated backup through the product CLI and allow inspecting the pre-restore DB at an independent safekeeping location. Do not reuse the legacy snapshot implementation. Covers the restore part of AC08 in [the spec](../spec.md).
 
-**Blocked by:** 09: 保存失敗・競合・破損からの保護、10: 製品CLIからのバックアップ。
+**Blocked by:** 09: Protection against save failures, conflicts, and corruption; 10: Backups through the product CLI.
 
 **Status:** ready-for-agent
 
-**Scope:** 利用者の承認により1.0後へ延期。1.0の完了条件・統合確認の前提ではなく、現在の実装対象に含めない。
+**Scope:** Deferred until after 1.0 with user approval. This is not a 1.0 completion criterion or a prerequisite for integration verification, and is not in the current implementation scope.
 
-## 1.0後の検討要件
+## Requirements to consider after 1.0
 
-- [ ] TUIが閉じていることを排他で確認し、使用中ボードへのrestoreを拒否する。
-- [ ] 復元元の形式・整合性・対応schemaを検査し、無効・破損・未知schemaの復元元では既存DBを変更しない。
-- [ ] 排他下で既存DBを独立した場所へ退避してから復元し、利用者へ退避先を示す。退避を確保できないまま置換しない。
-- [ ] 対応可能な破損先の回復で元データと関連証拠を失わず、未知の新schemaを破損と読み替えて置換しない。
-- [ ] 復元後にTUIを起動し、backupのタスク・属性・順序を確認できる。退避には復元前の状態が残る。
-- [ ] 実製品CLIで正常restore、無効な復元元、使用中DB、未知schemaを確認し、元DB・退避・復元結果を照合してCommentsへ記録する。
+- [ ] Use exclusive access to verify that the TUI is closed, and reject restoration to a board that is in use.
+- [ ] Inspect the restore source's format, integrity, and supported schema. Do not change the existing DB when the source is invalid, corrupt, or has an unknown schema.
+- [ ] Under exclusive access, preserve the existing DB in an independent location before restoring, and show that location to the user. Do not replace the DB without securing its preservation.
+- [ ] When recovering a damaged target within the supported scope, do not lose the original data or related evidence. Do not reinterpret an unknown newer schema as corruption and replace it.
+- [ ] Launch the TUI after restoration and verify the backup's tasks, attributes, and ordering. The independently preserved DB must retain the pre-restore state.
+- [ ] Use the real product CLI to check a successful restore, an invalid source, an in-use DB, and an unknown schema. Compare the original DB, independently preserved DB, and restore result, and record the results in Comments.
 
 ## Comments
 

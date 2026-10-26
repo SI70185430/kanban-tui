@@ -1,20 +1,20 @@
-# 10: 製品CLIからのバックアップ
+# 10: Backups through the product CLI
 
-**What to build:** 利用者が製品CLIで指定した保存先へ、ボードの整合したバックアップを作成できる。旧snapshot・CLIを再利用せず、新規に設計・実装する。[仕様](../spec.md)のAC08のbackup部分に対応する。
+**What to build:** Let the user create a consistent board backup at a destination specified through the product CLI. Design and implement this from scratch without reusing the legacy snapshot or CLI. Covers the backup part of AC08 in [the spec](../spec.md).
 
-**Blocked by:** 01: 初回起動からタスク作成・再起動まで。
+**Blocked by:** 01: First launch, task creation, and restart.
 
 **Status:** ready-for-agent
 
-**Scope:** 利用者の承認により1.0後へ延期。1.0の完了条件・統合確認の前提ではなく、現在の実装対象に含めない。
+**Scope:** Deferred until after 1.0 with user approval. This is not a 1.0 completion criterion or a prerequisite for integration verification, and is not in the current implementation scope.
 
-## 1.0後の検討要件
+## Requirements to consider after 1.0
 
-- [ ] 製品CLIから対象projectと保存先を指定してbackupでき、成功・失敗と出力先を確認できる。
-- [ ] SQLite Backup APIによる整合したsnapshotを作成し、live DBの単純ファイルコピーをしない。
-- [ ] 既存backup先を黙って上書きせず、無効なproject・読めないDB・出力失敗で元DBを変更しない。
-- [ ] backupを独立して検査し、タスク・列・順序と保存済みの属性が一致することを確認する。
-- [ ] 実製品CLIを一時projectで実行し、成功・既存保存先の拒否・失敗後の元DB保護を観測してCommentsへ記録する。定期/cloud backupは追加しない。
+- [ ] Back up a specified project to a specified destination through the product CLI, and report success or failure and the output location.
+- [ ] Create a consistent snapshot using the SQLite Backup API, rather than making a simple file copy of the live DB.
+- [ ] Do not silently overwrite an existing backup destination. Invalid projects, unreadable DBs, and output failures must not change the source DB.
+- [ ] Independently inspect the backup and verify that tasks, columns, ordering, and saved attributes match.
+- [ ] Run the real product CLI with a temporary project and observe success, rejection of an existing destination, and source-DB protection after failure. Record the results in Comments. Do not add scheduled or cloud backups.
 
 ## Comments
 
