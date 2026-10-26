@@ -1,17 +1,17 @@
-# 01: 初回起動からタスク作成・再起動まで
+# 01: First launch, task creation, and restart
 
-**What to build:** 作業ディレクトリまたは明示指定したプロジェクトのボードを開き、初回確認からタスク作成・終了・再起動まで利用できる最小の実CLI/TUIを提供する。modelとstoreは旧実装を再利用せず新規実装し、旧DBとの互換性・移行は要件に含めない。旧CLI・依存固定・既存テストの再利用判断は別途行う。[仕様](../spec.md)のAC01、AC02・AC07の基礎部分に対応する。
+**What to build:** Provide a minimal real CLI/TUI that opens the board for the working directory or an explicitly specified project and supports initial confirmation, task creation, exit, and restart. Implement the model, store, and CLI from scratch; do not reuse legacy code or tests. Compatibility with or migration from the legacy DB is not required. Use the dependencies and pinned versions approved in the spec, without copying the legacy manifest or lockfile. Covers AC01 and the foundational parts of AC02 and AC07 in [the spec](../spec.md).
 
 **Blocked by:** None (can start immediately).
 
 **Status:** ready-for-agent
 
-- [ ] 作業ディレクトリまたは明示projectを対象にし、親を自動探索せず、別projectのボードを混ぜない。
-- [ ] 初回は仕様の保存先を表示して作成または取消でき、取消ではボードを作らない。DBは既定でGit管理対象外とする。
-- [ ] 既存ボードを開ける。存在しないproject・読めない既存DBを空ボードへすり替えない。
-- [x] 未着手・作業中・完了の固定3列を表示し、必須タイトルのタスクを作成できる。取消では保存しない。
-- [x] 確定した作成を実SQLiteへ保存し、製品を終了・再起動して同じタスクを確認できる。
-- [ ] 実CLI/TUIから一時projectへ到達する経路を観測し、再利用の判断、検証結果、未検証事項をCommentsへ記録する。旧側の成功記録を新側の成功としない。
+- [ ] Target the working directory or the explicitly specified project, without automatically searching parent directories or mixing in another project's board.
+- [ ] On first launch, display the storage location defined in the spec and allow creation or cancellation. Cancellation must not create a board. Exclude the DB from Git tracking by default.
+- [ ] Open an existing board. Do not substitute an empty board for a nonexistent project or an unreadable existing DB.
+- [x] Display the three fixed columns, Not Started, In Progress, and Done, and allow task creation with a required title. Do not save on cancellation.
+- [x] Persist confirmed task creation to real SQLite, exit and restart the product, and verify that the same task is present.
+- [ ] Observe the real CLI/TUI path to a temporary project, and record reuse decisions, verification results, and unverified items in Comments. Do not treat successful legacy checks as successful checks of the new product.
 
 ## Comments
 

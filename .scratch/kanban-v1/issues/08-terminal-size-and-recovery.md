@@ -1,14 +1,14 @@
-# 08: 小端末・resize・端末復元
+# 08: Small terminals, resizing, and terminal restoration
 
-**What to build:** 80×24と色に依存しない表示で利用でき、端末縮小時は入力を守って停止し、回復後に続けられる。終了後のshellも正常に使える。[仕様](../spec.md)のAC06と端末復元のuser storyに対応する。
+**What to build:** Support operation at 80×24 with a display that does not depend on color. When the terminal becomes too small, suspend board selection, help switching, input changes, and saving while protecting drafts; retain the navigation, copying, cancellation, and exit operations specified below, and allow continuation after recovery. Keep the shell usable after exit. Covers AC06 and the terminal-restoration user story in [the spec](../spec.md).
 
-**Blocked by:** 05: チェックリストの全操作。
+**Blocked by:** 05: All checklist operations.
 
 **Status:** ready-for-agent
 
-- [ ] 80列×24行でボード・詳細・フォーム・チェックリストの主要操作を利用できる。
-- [ ] タスクの状態・優先度・選択・チェック状態を文字や記号でも区別でき、色だけを手掛かりにしない。
-- [ ] 端末が小さすぎる間は製品操作を停止し、フォームとチェック項目のドラフトを保持する。size回復後は同じ編集を再開できる。
-- [ ] resizeで保存・削除・破棄を暗黙に実行せず、未確定ドラフトをDBへ反映しない。
-- [ ] 通常終了と処理可能なエラー終了で端末状態を復元し、終了後のshell入力・表示を正常に保つ。
-- [ ] 実TUI/PTYで80×24・非色表示・編集途中の縮小と回復・終了後の端末を観測し、Commentsへ結果と未検証事項を記録する。
+- [ ] Support the main operations on the board, in task details, in forms, and in checklists at 80 columns × 24 rows.
+- [ ] Distinguish task status, priority, selection, and checked states through text or symbols as well as color, rather than relying on color alone.
+- [ ] Below 80 columns or 24 rows, suspend board selection, help switching, input changes (including cut, paste, and Undo/Redo), and saving, retaining form and checklist-item drafts. Allow form cursor movement, selection, copying, and Esc under the existing cancellation and discard-confirmation rules. Outside forms, allow q/Ctrl-C exit; within forms, Ctrl-C remains copy, not exit. Allow resuming the same edit after the size recovers.
+- [ ] Resizing must not implicitly save, delete, or discard anything, or write unconfirmed drafts to the DB.
+- [ ] Restore terminal state on normal exit and handled error exits, keeping shell input and display usable afterward.
+- [ ] Observe 80×24 operation, non-color display, shrinking and recovery during editing, and the terminal after exit in the real TUI/PTY. Record results and unverified items in Comments.

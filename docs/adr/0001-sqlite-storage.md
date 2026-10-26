@@ -1,3 +1,3 @@
-# SQLiteと小さな保存モジュールを採用する
+# Use SQLite and a small storage module
 
-プロジェクト単位のローカルボードは、Gitで読める保存差分よりも、一操作の変更を原子的に確定できる整合性を優先してSQLiteへ保存する。SQLと保存の複雑さは小さな保存モジュールに閉じ込め、ORMや汎用Repository層は導入しない。これは旧製品計画の判断を引き継ぐものであり、新側での実装・検証済みを意味しない。
+Store project-local boards in SQLite, prioritizing the consistency of committing each operation's changes atomically over Git-readable storage diffs. Keep SQL and storage complexity within a small storage module, without introducing an ORM or a generic Repository layer. This carries forward a decision from the legacy product plan; it does not mean the decision has been implemented or verified in the rebuild.

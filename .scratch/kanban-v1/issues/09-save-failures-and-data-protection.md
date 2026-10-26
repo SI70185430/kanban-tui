@@ -1,17 +1,17 @@
-# 09: 保存失敗・競合・破損からの保護
+# 09: Protection against save failures, conflicts, and corruption
 
-**What to build:** 実TUIの確定操作を原子的に保存し、保存失敗・process中断・二重起動・非対応DBで既存データを保護する。新規実装したstoreを実CLI/TUI経路へ接続する。[仕様](../spec.md)のAC01の保護部分、AC07に対応する。
+**What to build:** Save confirmed operations from the real TUI atomically and protect existing data against save failures, process interruption, concurrent launches, and unsupported DBs. Connect the newly implemented store to the real CLI/TUI path. Covers the protection-related part of AC01 and AC07 in [the spec](../spec.md).
 
-**Blocked by:** 02: 詳細・編集・確認付き削除、03: 列移動と手動並べ替え。
+**Blocked by:** 02: Task details, editing, and confirmed deletion; 03: Moving tasks between columns and manual ordering.
 
 **Status:** ready-for-agent
 
-- [ ] 一操作を一transactionで保存し、commit成功後だけ確定表示へ反映する。失敗時は部分確定・虚偽の成功表示・ドラフト消去をしない。入力検証はフォーム内、それ以外は共通表示と元の診断詳細に揃える。
-- [ ] 別processの本ツールの二重起動を非待機の使用lockで拒否する。外部toolの操作・commit・DB/lock差替えの監視は行わず、使用中の外部編集・削除・置換を対象外と明示する。
-- [ ] 読込に失敗したDBを空ボードへ置換せず、非対応の識別子・versionを拒否する。自動移行と既存schemaのDDL変更を行わない。網羅的なschema/整合性事前検査は行わず、保存値は通常読込時に検証する。同一識別子の外部改変は対象外。形式確認前のSQLite標準rollbackによるbyte変更は許可し、旧DBとの互換性・移行は要求しない。
-- [ ] 保存失敗時は必要なrollbackを実行し、SQLエラーの元の詳細とメモリ内ドラフトを保持する。結果不明の場合に限らず、BEGIN・操作・COMMITのどの失敗でも当該Storeを停止し、自動再試行・同一Storeでの続行をしない。明示的に開き直して保存結果を確認する。自動ドラフト退避・次回起動時復元や原因別の復旧UIは追加しない。容量不足・permission失敗は実施済みと未検証を区別し、全障害種別の網羅を前提にしない。
-- [ ] 保存中の実process停止とhot journalからの通常openを確認し、未commit操作の部分変更を残さず、再保存・再openできる。commit直後の停止では整合したDBを正とし、画面へのexactly-once応答を保証しない。
-- [ ] 実CLI/TUI・別process・実SQLiteで拒否と再開を観測し、先行storeの検証と区別してCommentsへ記録する。独自修復・保全・候補適用・明示再開は1.0後へ延期し、標準rollbackと混同しない。
+- [ ] Save each operation in one transaction and update the confirmed display only after commit succeeds. On failure, do not partially confirm, falsely report success, or erase drafts. Keep input validation within the form; use the common display for other errors and retain the original diagnostic details.
+- [ ] Reject a second instance of this tool in another process using a non-waiting usage lock. Do not monitor external-tool operations, commits, or DB/lock replacement. Explicitly exclude external editing, deletion, and replacement while the board is in use.
+- [ ] Do not replace a DB that fails to load with an empty board, and reject unsupported identifiers and versions. Do not automatically migrate or apply DDL changes to an existing schema. Do not perform exhaustive schema or integrity prechecks; validate stored values during normal loading. External modification under the same identifier is out of scope. Allow byte changes from SQLite's standard rollback before format validation. Compatibility with or migration from the legacy DB is not required.
+- [ ] On save failure, perform the required rollback and retain the original SQL error details and in-memory draft. Halt that Store on any failure in BEGIN, the operation, or COMMIT, not only when the outcome is uncertain. Do not automatically retry or continue using the same Store; explicitly reopen and check the saved outcome. Do not add automatic draft safekeeping, restoration on the next launch, or cause-specific recovery UI. Distinguish performed and unverified disk-full and permission-failure checks; do not assume coverage of every failure type.
+- [ ] Check actual process termination during saving and normal opening from a hot journal, leaving no partial changes from uncommitted operations and allowing subsequent saves and opens. If termination occurs immediately after commit, treat the consistent DB as authoritative; do not guarantee an exactly-once response on screen.
+- [ ] Observe rejection and resumption through the real CLI/TUI, separate processes, and real SQLite. Record the results in Comments, distinguishing them from earlier store verification. Defer custom repair, preservation, candidate application, and explicit resumption until after 1.0; do not confuse them with standard rollback.
 
 ## Comments
 

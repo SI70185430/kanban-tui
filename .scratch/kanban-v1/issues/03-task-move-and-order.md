@@ -1,13 +1,13 @@
-# 03: 列移動と手動並べ替え
+# 03: Moving tasks between columns and manual ordering
 
-**What to build:** タスクを任意の列へ移動し、各列で手動順序を保存できる。完了タスクも利用者が削除するまで保持する。[仕様](../spec.md)のAC02、AC07に対応する。
+**What to build:** Move tasks to any column and persist manual ordering within each column. Retain completed tasks until the user deletes them. Covers AC02 and AC07 in [the spec](../spec.md).
 
-**Blocked by:** 01: 初回起動からタスク作成・再起動まで。
+**Blocked by:** 01: First launch, task creation, and restart.
 
 **Status:** ready-for-agent
 
-- [ ] mで移動先を選び、未着手・作業中・完了の間を任意に移動できる。移動取消では状態と順序を変えない。
-- [ ] J/Kで列内のタスクを上下へ移動でき、列の先頭・末尾で他のタスクを消失・重複させない。
-- [ ] 移動後も全タスクが一つの列に一度だけ現れ、タスクの状態と所属する列が一致する。
-- [ ] 完了へ移したタスクを自動削除・archiveせず、再起動後も各列の状態と手動順序を保持する。
-- [ ] 実TUIで複数タスクの往復移動・並替・取消を行い、再起動後の実SQLiteと表示を確認してCommentsへ記録する。
+- [ ] Use m to choose a destination and move freely between Not Started, In Progress, and Done. Cancelling a move must not change task status or ordering.
+- [ ] Use J/K to move tasks up and down within a column, without losing or duplicating other tasks at the beginning or end of the column.
+- [ ] After a move, each task still appears exactly once in exactly one column, and its task status matches that column.
+- [ ] Do not automatically delete or archive tasks moved to Done. Retain each column's task statuses and manual ordering after restart.
+- [ ] Exercise moves in both directions, reordering, and cancellation with multiple tasks in the real TUI. Check real SQLite contents and the display after restart, and record the results in Comments.

@@ -1,17 +1,17 @@
-# 05: チェックリストの全操作
+# 05: All checklist operations
 
-**What to build:** タスク内の一階層のチェックリストをフォームで編集し、タスクの状態と独立して保存・表示する。[仕様](../spec.md)のAC03、AC07に対応する。
+**What to build:** Edit a task's single-level checklist in a form, and persist and display it independently of task status. Covers AC03 and AC07 in [the spec](../spec.md).
 
-**Blocked by:** 02: 詳細・編集・確認付き削除。
+**Blocked by:** 02: Task details, editing, and confirmed deletion.
 
 **Status:** ready-for-agent
 
-- [ ] 詳細でチェックリストを表示し、フォームでチェック項目の追加・文言編集・チェック切替・並替・削除ができる。
-- [ ] タスクの他の編集内容とチェックリストを一つのフォーム保存単位として確定する。編集中の内容や取消を保存しない。
-- [ ] チェック項目の複数行の文言と前後の空白を保持する。空文字・Unicode空白だけの項目がある場合は確定せず、対象を示して文言・チェック状態を含むフォーム入力全体を保持する。項目を自動除外せず、修正または明示的な削除を可能にする。項目0件は許可する。
-- [ ] チェック状態はタスクの状態から独立する。全チェックでタスクを自動完了せず、完了タスクにも未チェック項目を保持できる。
-- [ ] カードへチェック済み項目数を表示し、確定した文言・チェック状態・順序・削除を再起動後も保持する。
-- [ ] 実TUIで全操作と取消を観測し、異なるタスクの状態を持つfixtureで独立性を確認してCommentsへ記録する。fixture件数を保存上限にしない。
+- [ ] Display the checklist in task details. In the form, support adding items, editing labels, toggling checked states, reordering, and deleting items.
+- [ ] Confirm the checklist and other task edits as one form save operation. Do not save in-progress edits or cancelled changes.
+- [ ] Preserve multiline item labels and leading and trailing whitespace. If an item is empty or consists only of Unicode whitespace, do not confirm; identify the item and retain all form input, including labels and checked states. Do not automatically omit items; allow correction or explicit deletion. Allow zero items.
+- [ ] Checked states are independent of task status. Checking all items must not automatically complete the task, and completed tasks may retain unchecked items.
+- [ ] Display the count of checked items on cards. Retain confirmed labels, checked states, ordering, and deletions after restart.
+- [ ] Observe all operations and cancellation in the real TUI, verify independence using fixtures with different task statuses, and record the results in Comments. Do not turn fixture counts into storage limits.
 
 ## Comments
 

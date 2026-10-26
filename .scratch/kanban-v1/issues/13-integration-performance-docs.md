@@ -1,17 +1,17 @@
-# 13: 統合・大規模データ・利用文書
+# 13: Integration, large datasets, and user documentation
 
-**What to build:** 日常の製品操作を統合確認し、大規模ボードの実測結果と実装に一致する利用文書を利用者へ提供する。[仕様](../spec.md)のAC01〜AC07、AC10〜AC12に対応する。backup/restore（AC08）は1.0後であり、このticketの前提にしない。
+**What to build:** Verify everyday product operations together, and provide measured large-board results and user documentation that matches the implementation. Covers AC01–AC07 and AC10–AC12 in [the spec](../spec.md). Backup/restore (AC08) is deferred until after 1.0 and is not a prerequisite for this ticket.
 
-**Blocked by:** 07: 日本語入力・貼付け・全キー・help、08: 小端末・resize・端末復元、09: 保存失敗・競合・破損からの保護。
+**Blocked by:** 07: Japanese input, paste, all keys, and help; 08: Small terminals, resizing, and terminal restoration; 09: Protection against save failures, conflicts, and corruption.
 
 **Status:** ready-for-agent
 
-- [ ] AC01〜AC07を実CLI/TUI・実SQLite・終了/再起動を通して統合確認し、先行ticketの証拠と未検証を区別する。正常系を中心に、失敗時の共通表示・入力保持・停止を確認する。未達条件を達成済みと扱わず、延期したAC08を必須化しない。
-- [ ] 1000タスク・各最大100チェック項目のfixtureで起動・検索・移動・編集・保存を実行し、所要時間を記録する。
-- [ ] 同fixtureでデータ・順序・チェック状態の欠落、重複、crashを確認し、再起動後にも照合する。未合意の時間閾値や保存件数上限を導入しない。
-- [ ] 応答性を利用者が実測結果から判断できる形で提示し、利用者の判断と測定値を混同しない。
-- [ ] 日本語の利用文書を初回起動・キー・取消・保存保護・対応環境・対象外について実装と一致させる。バックアップ・復元・独自修復・自動ドラフト復元は1.0で未提供と明記し、公開installは未実施なら未完了と明記する。
-- [ ] 実装skillのreviewを実施し、実行した検証・未検証・review結果をCommentsへ記録する。環境隔離を主張する場合のみ実tool/broker経路の許可/拒否の証拠を伴わせ、旧ツール一式を必須化しない。
+- [ ] Verify AC01–AC07 together through the real CLI/TUI, real SQLite, exit, and restart, distinguishing earlier tickets' evidence from unverified items. Focus on successful paths, and check the common error display, input retention, and halting on failure. Do not treat unmet criteria as complete or make deferred AC08 mandatory.
+- [ ] Use a fixture with 1000 tasks and up to 100 checklist items per task to exercise startup, search, moves, editing, and saving, and record elapsed times.
+- [ ] Check the same fixture for missing or duplicated data, ordering, or checked states, and for crashes. Compare again after restart. Do not introduce unagreed time thresholds or storage-count limits.
+- [ ] Present responsiveness so the user can judge it from measured results. Do not confuse the user's judgment with measured values.
+- [ ] Keep Japanese user documentation about first launch, keys, cancellation, save protection, supported environments, and exclusions consistent with the implementation. Explicitly state that backup, restore, custom repair, and automatic draft restoration are unavailable in 1.0, and that public installation remains incomplete if not performed.
+- [ ] Perform the implementation skill's review, and record performed checks, unverified items, and review results in Comments. Only if claiming environmental isolation, include evidence of allowed and denied operations through real tool/broker paths; do not make the entire legacy toolset mandatory.
 
 ## Comments
 

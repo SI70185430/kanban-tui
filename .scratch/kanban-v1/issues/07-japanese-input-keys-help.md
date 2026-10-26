@@ -1,14 +1,14 @@
-# 07: 日本語入力・貼付け・全キー・help
+# 07: Japanese input, paste, all keys, and help
 
-**What to build:** 全操作画面を日本語で利用でき、入力文字と操作キーが混同されない一貫したTUIと日本語helpを提供する。[仕様](../spec.md)のAC05に対応する。先行ticketで必要な日本語表示を後回しにせず、ここで全モードの統合を検証する。
+**What to build:** Provide a consistent TUI and Japanese help so that every operation screen is usable in Japanese and input characters are not confused with operation keys. Covers AC05 in [the spec](../spec.md). Do not defer Japanese display needed by earlier tickets; verify integration across all modes here.
 
-**Blocked by:** 03: 列移動と手動並べ替え、04: 優先度とカード表示、05: チェックリストの全操作、06: 検索と絞込中の操作。
+**Blocked by:** 03: Moving tasks between columns and manual ordering; 04: Task priority and card display; 05: All checklist operations; 06: Search and actions while filtered.
 
 **Status:** ready-for-agent
 
-- [ ] タイトル・説明・チェック項目・検索で日本語を入力・貼付け・編集・表示でき、複数行説明を保存・再表示できる。
-- [ ] 入力中のhjkl等は文字として扱い、説明欄のEnterは改行する。貼付け内容を移動・削除・終了等の操作へ誤変換しない。
-- [ ] ボードで矢印/hjkl、a/e/d、Enter/o、m、J/K、/、?、qが機能する。フォームでTab・Ctrl+s、各画面でEscが仕様どおり働く。
-- [ ] 未保存変更の取消には破棄確認があり、入力モードのq等で意図せず終了しない。
-- [ ] ?で日本語helpを表示し、現在の操作と実装済みキーに一致する説明を提供する。
-- [ ] 実TUI/PTYで日本語入力・貼付け・改行と全モードのキーを観測し、再起動後の保存内容も確認してCommentsへ記録する。保存文字列だけのテストを入力UIの証拠としない。
+- [ ] Support Japanese input, paste, editing, and display in titles, descriptions, checklist items, and search. Save and redisplay multiline descriptions.
+- [ ] Treat hjkl and similar keys as characters during input, and Enter as a newline in the description field. Do not misinterpret pasted content as operations such as moving, deleting, or exiting.
+- [ ] Support arrows/hjkl, n/e/d, Enter/o, m, J/K, /, ?, and q on the board. Use Enter to save the current title-only creation form, and Tab for field navigation and Ctrl+s for saving multi-field creation and editing forms. Enter in the description field remains a newline. Esc on each screen must behave as specified.
+- [ ] Confirm discarding when cancelling unsaved changes. Keys such as q in input mode must not cause an unintended exit.
+- [ ] Use ? to display Japanese help describing current operations and matching the implemented keys.
+- [ ] Observe Japanese input, paste, newlines, and keys in all modes in the real TUI/PTY. Also check saved contents after restart, and record the results in Comments. Tests of stored strings alone are not evidence of the input UI.
