@@ -1,3 +1,20 @@
+## Path references
+
+Use repository-relative paths for files inside this project. This file MUST NOT
+contain literal filesystem paths outside the project, including absolute paths,
+home-relative paths, or relative paths that escape the repository. This also
+applies to generic operating-system path examples.
+Refer to external private workflows by environment variable name; keep their
+actual locations in private documentation outside the repository. URLs are not
+filesystem paths.
+
+Across Git-tracked files, MUST NOT add personal-environment-specific filesystem
+paths or actual locations of private materials. Use environment variable names
+for those references. Outside this file, generic paths needed for specifications
+or accurate instructions and explicitly identified path placeholders are allowed.
+Preserve the accuracy of historical command and verification records; anonymize
+personal or private locations without changing the recorded outcome.
+
 ## Legacy reference
 
 Any locally supplied legacy checkout is READ-ONLY; a public clone need not include it.
@@ -6,10 +23,18 @@ authorization or verification for this repository.
 
 ## Sandbox
 
-The environment record `.scratch/kanban-v1/nono-environment.md` and the required externally installed nono workflow profile extending `omp` and base profile extending `nolabs-ai/omp` are private local prerequisites, not included in a public clone; publication does not reproduce the private sandbox.
-Before implementation OR sandbox permission changes, first ensure the record and both profiles exist and are readable. If any is missing or inaccessible, stop implementation/permission changes and report the missing local prerequisites; never generate, copy or download substitutes or use an unsandboxed fallback.
-MUST read the environment record first; implementation MUST run in an OMP session started from the intended working directory. Outside Herdr, use `nono run --profile omp-agent-workflows --allow-cwd -- omp`. Inside Herdr, use the approved minimal host-shell exception `HERDR_AGENT=omp bash -c 'nono run --profile omp-agent-workflows --allow-cwd -- omp; exit $?'`; keep host bash for the Herdr hint, without `exec` optimization or a fixed cwd. Both forms use standard defaults; no custom launcher is required. These startup commands supersede the environment record's earlier `--profile omp` commands; its historical observations are not verification of the current profile.
-An existing sandbox session MAY be reused while its profile, permissions and startup conditions remain unchanged. After changing any of these, start a new session with the applicable command above and reverify the affected boundaries before implementation. The record's boundary-check requirements remain mandatory.
+Before implementation OR sandbox permission changes, obtain
+`KANBAN_AGENT_SANDBOX_WORKFLOW` from the actual environment and read the private,
+project-specific workflow it names. If unset, empty, or unreadable, stop
+implementation and permission changes and report the missing prerequisite;
+do not substitute another copy or use an unsandboxed fallback.
+Follow that workflow's required environment record, readable profiles, approved
+startup conditions, and boundary checks. Implementation MUST run in an OMP
+session started from the intended working directory under the approved sandbox.
+After changing profiles, permissions, or startup conditions, restart and reverify
+the affected boundaries before implementation. Historical approvals and checks
+are not authorization or verification for the current session. Private local
+prerequisites are not supplied by a public clone.
 
 ## Tool versions
 
@@ -17,7 +42,6 @@ An existing sandbox session MAY be reused while its profile, permissions and sta
 Run Rust development commands through `mise exec -- …` (build, test, fmt, clippy, and run); shell activation and mise tasks are not required.
 Use `mise install` to provision the configured toolchain within the approved sandbox and task scope. Retain the existing rustup installation and global default.
 If mise is unavailable or installation is blocked, report the missing prerequisite; do not silently fall back to system Rust.
-
 
 ## Repository-local verification
 
@@ -27,7 +51,6 @@ names. If unset, empty, or unreadable, stop verification and report the missing
 prerequisite; do not substitute another copy.
 Use repo-root `tmp/` as the verification root, distinct from existing `.nono-tmp/`
 handoff/runtime data. The shared document owns the detailed verification rules.
-
 
 ## Agent skills
 
