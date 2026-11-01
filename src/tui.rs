@@ -24,6 +24,13 @@ const COLUMNS: [(Column, &str); 3] = [
     (Column::Done, "完了"),
 ];
 
+const SAVE_FAILURE_GUIDANCE: &str = "DB操作を停止しました。保存済みの場合もあるため、再登録しないでください。\n\
+     入力はこの画面にだけ残っています。終了すると失われます。\n\
+     1. 終了前に、必要な入力をアプリ外へ控えてください。\n\
+        Ctrl-Cは内部コピーのみで、終了後には使えません。\n\
+     2. Escで終了し、同じプロジェクトで起動し直してください。\n\
+     3. 登録の有無を確認し、未登録の場合だけ再入力してください。";
+
 pub(super) fn run(project: &Path, board: &Board, store: &mut Store) -> io::Result<()> {
     let mut view = BoardView::new(project, board);
     let result = ratatui::try_init().and_then(|mut terminal| {
@@ -342,9 +349,7 @@ impl BoardView {
                 self.creation = None;
             }
             Err(error) => {
-                creation.error = Some(format!(
-                    "{error}\nDB操作は停止しました。入力は読み取り専用です。Esc: 終了（入力と内部クリップボードは失われます）。Ctrl-C: 選択をコピー"
-                ));
+                creation.error = Some(format!("{error}\n{SAVE_FAILURE_GUIDANCE}"));
                 self.db_operations_stopped = true;
             }
         }
@@ -355,9 +360,9 @@ impl BoardView {
         if area.width < 80 || area.height < 24 {
             if self.creation.is_some() && self.db_operations_stopped {
                 frame.render_widget(
-                    Paragraph::new(
-                        "端末を80列×24行以上に広げてください。\nDB操作は停止しました。Esc: 終了\n終了すると入力と内部クリップボードは失われます。",
-                    )
+                    Paragraph::new(format!(
+                        "端末を80列×24行以上に広げると入力を確認できます。\n{SAVE_FAILURE_GUIDANCE}"
+                    ))
                     .wrap(Wrap { trim: false }),
                     area,
                 );
@@ -393,7 +398,7 @@ impl BoardView {
                 message,
             );
             frame.render_widget(Paragraph::new(if self.db_operations_stopped {
-                "入力は読み取り専用です。←/→ Home/End・Shift選択・Ctrl-A: 全選択\nCtrl-C: 内部コピー（OS連携なし） Esc: 終了\n終了すると入力と内部クリップボードは失われます。保存結果を確認して開き直してください。"
+                "入力は読み取り専用です。←/→ Home/End・Shift選択・Ctrl-A: 全選択\nCtrl-C: 内部コピー（OS連携なし） Esc: 終了"
             } else {
                 "Enter: 保存  Esc: 取消  Ctrl-Z/Y: 元に戻す/やり直す\n←/→ Home/End: 移動  Shift: 選択  Ctrl-A: 全選択\nCtrl-C/X/V: 内部コピー/切取/貼付（OS連携なし） Backspace/Delete: 削除\nqなども文字入力。終了すると入力と内部クリップボードは失われます。"
             }), footer);
