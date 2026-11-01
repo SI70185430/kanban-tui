@@ -203,6 +203,15 @@ impl BoardView {
     }
 
     fn handle_creation_key(&mut self, key: KeyEvent, area: Rect, store: &mut Store) -> bool {
+        if area.width < 80 || area.height < 24 {
+            if key.modifiers.is_empty() && key.code == KeyCode::Esc {
+                if self.db_operations_stopped {
+                    return true;
+                }
+                self.creation = None;
+            }
+            return false;
+        }
         let creation = self.creation.as_mut().expect("creation form is open");
         if key.modifiers == KeyModifiers::CONTROL {
             match key.code {
@@ -242,8 +251,8 @@ impl BoardView {
                 return false;
             }
         }
-        // A hidden or stopped editor is read-only, including its undo/redo history.
-        if self.db_operations_stopped || area.width < 80 || area.height < 24 {
+        // A stopped editor is read-only, including its undo/redo history.
+        if self.db_operations_stopped {
             return false;
         }
         let modified = if key.modifiers == KeyModifiers::CONTROL {
@@ -344,33 +353,22 @@ impl BoardView {
     fn draw(&mut self, frame: &mut Frame<'_>) {
         let area = frame.area();
         if area.width < 80 || area.height < 24 {
-            if let Some(creation) = &self.creation {
-                let [notice, input, message] = Layout::vertical([
-                    Constraint::Length(3),
-                    Constraint::Length(3),
-                    Constraint::Min(0),
-                ])
-                .areas(area);
+            if self.creation.is_some() && self.db_operations_stopped {
                 frame.render_widget(
-                    Paragraph::new(if self.db_operations_stopped {
-                        "端末は80列×24行以上が必要です。入力は読み取り専用。\nCtrl-C: 選択をコピー  Esc: 終了\n終了すると入力と内部クリップボードは失われます。"
-                    } else {
-                        "端末を80列×24行以上に広げてください。編集・保存は停止中。\n移動・選択・Ctrl-Cコピーは可能です。Esc: 取消"
-                    }),
-                    notice,
-                );
-                frame.render_widget(&creation.title, input);
-                frame.render_widget(
-                    Paragraph::new(creation.error.as_deref().unwrap_or(""))
-                        .wrap(Wrap { trim: false }),
-                    message,
-                );
-            } else {
-                frame.render_widget(
-                    Paragraph::new("端末を80列×24行以上に広げてください。\nq / Ctrl-C: 終了（内部クリップボードは失われます）"),
+                    Paragraph::new(
+                        "端末を80列×24行以上に広げてください。\nDB操作は停止しました。Esc: 終了\n終了すると入力と内部クリップボードは失われます。",
+                    )
+                    .wrap(Wrap { trim: false }),
                     area,
                 );
+                return;
             }
+            let notice = if self.creation.is_some() {
+                "端末を80列×24行以上に広げてください。\n操作は停止中です。Esc: 取消（入力は失われます）"
+            } else {
+                "端末を80列×24行以上に広げてください。\nq / Ctrl-C: 終了（内部クリップボードは失われます）"
+            };
+            frame.render_widget(Paragraph::new(notice), area);
             return;
         }
         if let Some(creation) = &self.creation {
@@ -419,8 +417,8 @@ impl BoardView {
                      Esc: helpから戻る\n\
                      q / Ctrl-C: フォーム外で終了（内部クリップボードは失われます）\n\n\
                      既存タスクの編集・削除・検索は未対応です。\n\
-                     80列×24行未満では盤面選択・入力・保存を停止します。\n\
-                     フォームの移動・選択・コピー・Escは使えます。\n\
+                     80列×24行未満では入力欄を隠し、通常操作を停止します。\n\
+                     フォーム中はEsc取消のみ（DBエラー後は終了）。それ以外はq/Ctrl-Cで終了。\n\
                      DBエラー後は読み取り専用。Escで終了すると入力も失われます。",
                 )
                 .block(Block::bordered().title("操作help")),
@@ -610,64 +608,108 @@ mod tests {
     }
 
     #[test]
-    fn small_forms_allow_selection_copy_and_cancel_but_no_hidden_mutations() {
-        with_view(|view, store| {
-            press(view, store, KeyCode::Char('n'), KeyModifiers::NONE);
-            view.handle_paste("abc", AREA);
-            view.handle_key(
-                KeyEvent::new(KeyCode::Home, KeyModifiers::NONE),
-                SMALL,
-                store,
-            );
-            view.handle_key(
-                KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
-                SMALL,
-                store,
-            );
-            assert!(!view.handle_key(
-                KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
-                SMALL,
-                store
-            ));
-            assert_eq!(view.clipboard, "a");
-            let selection = view.creation.as_ref().unwrap().title.selection_range();
-            for code in [
-                KeyCode::Char('x'),
-                KeyCode::Char('v'),
-                KeyCode::Char('z'),
-                KeyCode::Char('y'),
-            ] {
-                view.handle_key(KeyEvent::new(code, KeyModifiers::CONTROL), SMALL, store);
-            }
-            for code in [
-                KeyCode::Char('!'),
-                KeyCode::Backspace,
-                KeyCode::Delete,
-                KeyCode::Enter,
-            ] {
-                view.handle_key(KeyEvent::new(code, KeyModifiers::NONE), SMALL, store);
-            }
-            view.handle_paste("ignored", SMALL);
-            assert_eq!(view.creation.as_ref().unwrap().title.lines(), ["abc"]);
-            assert_eq!(
-                view.creation.as_ref().unwrap().title.selection_range(),
-                selection
-            );
-            assert!(store.load().unwrap().column(Column::Todo).is_empty());
-            assert!(!view.handle_key(
-                KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-                SMALL,
-                store
-            ));
-            assert!(view.creation.is_none());
-            press(view, store, KeyCode::Char('?'), KeyModifiers::NONE);
-            assert!(view.help);
-            assert!(view.handle_key(
-                KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
-                SMALL,
-                store
-            ));
-        });
+    fn small_forms_hide_input_and_preserve_editing_state_until_recovery_or_cancel() {
+        for small in [
+            Rect::new(0, 0, 79, 24),
+            Rect::new(0, 0, 80, 23),
+            Rect::new(0, 0, 1, 1),
+        ] {
+            with_view(|view, store| {
+                press(view, store, KeyCode::Char('n'), KeyModifiers::NONE);
+                view.handle_paste("hidden-draft", AREA);
+                press(view, store, KeyCode::Home, KeyModifiers::NONE);
+                press(view, store, KeyCode::Right, KeyModifiers::SHIFT);
+                view.clipboard = "clipboard".into();
+                let cursor = view.creation.as_ref().unwrap().title.cursor();
+                let selection = view.creation.as_ref().unwrap().title.selection_range();
+                for modifiers in [
+                    KeyModifiers::NONE,
+                    KeyModifiers::SHIFT,
+                    KeyModifiers::CONTROL,
+                ] {
+                    for code in [
+                        KeyCode::Home,
+                        KeyCode::End,
+                        KeyCode::Left,
+                        KeyCode::Right,
+                        KeyCode::Char('a'),
+                        KeyCode::Char('c'),
+                        KeyCode::Char('x'),
+                        KeyCode::Char('v'),
+                        KeyCode::Char('z'),
+                        KeyCode::Char('y'),
+                        KeyCode::Char('q'),
+                        KeyCode::Char('?'),
+                        KeyCode::Backspace,
+                        KeyCode::Delete,
+                        KeyCode::Enter,
+                    ] {
+                        assert!(!view.handle_key(KeyEvent::new(code, modifiers), small, store));
+                    }
+                }
+                view.handle_paste("ignored", small);
+                let creation = view.creation.as_ref().unwrap();
+                assert_eq!(creation.title.lines(), ["hidden-draft"]);
+                assert_eq!(creation.title.cursor(), cursor);
+                assert_eq!(creation.title.selection_range(), selection);
+                assert_eq!(view.clipboard, "clipboard");
+                assert!(store.load().unwrap().column(Column::Todo).is_empty());
+
+                let mut terminal =
+                    Terminal::new(TestBackend::new(small.width, small.height)).unwrap();
+                terminal.draw(|frame| view.draw(frame)).unwrap();
+                let screen = terminal
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect::<String>();
+                assert!(!screen.contains("hidden-draft"));
+                assert!(!screen.contains("タイトル"));
+
+                terminal.backend_mut().resize(80, 24);
+                terminal.draw(|frame| view.draw(frame)).unwrap();
+                let screen = terminal
+                    .backend()
+                    .buffer()
+                    .content
+                    .iter()
+                    .map(|cell| cell.symbol())
+                    .collect::<String>();
+                assert!(screen.contains("hidden-draft"));
+                assert_eq!(view.creation.as_ref().unwrap().title.cursor(), cursor);
+                assert_eq!(
+                    view.creation.as_ref().unwrap().title.selection_range(),
+                    selection
+                );
+                press(view, store, KeyCode::Char('z'), KeyModifiers::CONTROL);
+                assert!(view.creation.as_ref().unwrap().title.is_empty());
+                press(view, store, KeyCode::Char('y'), KeyModifiers::CONTROL);
+                assert_eq!(
+                    view.creation.as_ref().unwrap().title.lines(),
+                    ["hidden-draft"]
+                );
+                assert!(!view.handle_key(
+                    KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+                    small,
+                    store
+                ));
+                assert!(view.creation.is_none());
+                assert_eq!(view.clipboard, "clipboard");
+                assert!(store.load().unwrap().column(Column::Todo).is_empty());
+                assert!(view.handle_key(
+                    KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+                    small,
+                    store
+                ));
+                assert!(view.handle_key(
+                    KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                    small,
+                    store
+                ));
+            });
+        }
     }
 
     #[test]
@@ -1001,13 +1043,13 @@ mod tests {
             SMALL,
             &mut store
         ));
-        assert_eq!(view.clipboard, "残");
+        assert_eq!(view.clipboard, "unchanged");
         view.handle_key(
             KeyEvent::new(KeyCode::Home, KeyModifiers::NONE),
             SMALL,
             &mut store,
         );
-        assert_ne!(view.creation.as_ref().unwrap().title.cursor(), cursor);
+        assert_eq!(view.creation.as_ref().unwrap().title.cursor(), cursor);
         assert!(view.handle_key(
             KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
             SMALL,
