@@ -37,9 +37,7 @@ pub enum Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(
-            "操作を続行できません。入力を破棄せず、保存結果を確認して開き直してください。詳細: ",
-        )?;
+        f.write_str("ボードの操作に失敗しました。詳細: ")?;
         self.detail(f)
     }
 }
