@@ -76,12 +76,12 @@ impl Store {
     /// The project must already exist. Failed creation is not silently removed.
     pub fn create(project: &Path) -> Result<Self> {
         let lease = Lease::acquire(project, true)?;
-        let file = OpenOptions::new()
+        let creation_handle = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&lease.database)?;
-        file.sync_all()?;
-        drop(file);
+        creation_handle.sync_all()?;
+        drop(creation_handle);
         let connection = connect(&lease.database)?;
         configure(&connection)?;
         let mut store = Self {
@@ -121,11 +121,11 @@ impl Store {
     /// not consumed. An ID is returned only after commit.
     pub fn create_task(&mut self, column: Column, content: &TaskContent) -> Result<TaskId> {
         self.transaction(true, |connection| {
-            let draft = content.as_draft();
+            let fields = content.fields();
             let next: i64 = connection.query_row("SELECT count(*) FROM tasks WHERE column_key=?", [column_value(column)], |r| r.get(0))?;
             connection.execute(
                 "INSERT INTO tasks(title,description,column_key,priority,position) VALUES(?,?,?,?,?)",
-                params![draft.title, draft.description, column_value(column), priority_value(draft.priority), next],
+                params![fields.title, fields.description, column_value(column), priority_value(fields.priority), next],
             )?;
             let id = TaskId(connection.last_insert_rowid());
             replace_items(connection, id, content)?;
@@ -135,13 +135,13 @@ impl Store {
 
     pub fn edit_task(&mut self, id: TaskId, content: &TaskContent) -> Result<()> {
         self.transaction(true, |connection| {
-            let draft = content.as_draft();
+            let fields = content.fields();
             let changed = connection.execute(
                 "UPDATE tasks SET title=?,description=?,priority=? WHERE id=?",
                 params![
-                    draft.title,
-                    draft.description,
-                    priority_value(draft.priority),
+                    fields.title,
+                    fields.description,
+                    priority_value(fields.priority),
                     id.get()
                 ],
             )?;
@@ -299,7 +299,7 @@ fn replace_items(connection: &Connection, id: TaskId, content: &TaskContent) -> 
     connection.execute("DELETE FROM checklist_items WHERE task_id=?", [id.get()])?;
     let mut insert = connection
         .prepare("INSERT INTO checklist_items(task_id,position,text,checked) VALUES(?,?,?,?)")?;
-    for (index, item) in content.as_draft().checklist.iter().enumerate() {
+    for (index, item) in content.fields().checklist.iter().enumerate() {
         insert.execute(params![id.get(), position(index)?, item.text, item.checked])?;
     }
     Ok(())
@@ -357,9 +357,9 @@ mod tests {
         assert!(
             matches!(store.edit_task(id, &input), Err(Error::Sql(rusqlite::Error::SqliteFailure(e, _))) if e.code == rusqlite::ErrorCode::DiskFull)
         );
-        assert_eq!(input.as_draft().title, "変更後");
+        assert_eq!(input.fields().title, "変更後");
         assert_eq!(
-            input.as_draft().checklist[0].text,
+            input.fields().checklist[0].text,
             "大きい項目".repeat(100_000)
         );
         assert!(matches!(store.load(), Err(Error::Stopped)));

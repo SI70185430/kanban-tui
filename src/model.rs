@@ -124,8 +124,8 @@ impl TaskDraft {
 }
 
 impl TaskContent {
-    /// Read-only access preserves the validated contents' invariants.
-    pub fn as_draft(&self) -> &TaskDraft {
+    /// Borrows the validated fields without reopening them for editing.
+    pub fn fields(&self) -> &TaskDraft {
         &self.0
     }
 
@@ -227,7 +227,7 @@ mod tests {
             }
             .validate()
             .unwrap();
-            assert_eq!(content.as_draft().title, input);
+            assert_eq!(content.fields().title, input);
 
             let overlong = format!("{input}追");
             assert_eq!(Title::try_from(overlong.clone()), Err(TitleError::TooLong));
@@ -263,7 +263,7 @@ mod tests {
             ],
         };
         let content = draft.clone().validate().unwrap();
-        assert_eq!(content.as_draft(), &draft);
+        assert_eq!(content.fields(), &draft);
         assert_eq!(content.into_draft(), draft);
     }
 
@@ -294,8 +294,8 @@ mod tests {
             let mut corrected = failure.draft;
             corrected.checklist[1].text = "修正\n補足".to_owned();
             let content = corrected.validate().unwrap();
-            assert!(content.as_draft().checklist[1].checked);
-            assert_eq!(content.as_draft().checklist[1].text, "修正\n補足");
+            assert!(content.fields().checklist[1].checked);
+            assert_eq!(content.fields().checklist[1].text, "修正\n補足");
         }
     }
 
@@ -329,7 +329,7 @@ mod tests {
             checklist: Vec::new(),
         };
         let content = draft.clone().validate().unwrap();
-        assert_eq!(content.as_draft(), &draft);
+        assert_eq!(content.fields(), &draft);
         let mut edited = content.into_draft();
         edited.title.clear();
         let failure = edited.validate().unwrap_err();
