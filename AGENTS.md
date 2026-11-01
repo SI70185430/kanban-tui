@@ -19,6 +19,16 @@ Use `mise install` to provision the configured toolchain within the approved san
 If mise is unavailable or installation is blocked, report the missing prerequisite; do not silently fall back to system Rust.
 
 
+## Repository-local verification
+
+Before automated tests, smoke checks, or manual CLI/TUI verification, obtain
+`AGENT_VERIFICATION_WORKFLOW` from the actual environment and read the file it
+names. If unset, empty, or unreadable, stop verification and report the missing
+prerequisite; do not substitute another copy.
+Use repo-root `tmp/` as the verification root, distinct from existing `.nono-tmp/`
+handoff/runtime data. The shared document owns the detailed verification rules.
+
+
 ## Agent skills
 
 ### Issue tracker
