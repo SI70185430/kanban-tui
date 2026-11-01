@@ -139,7 +139,7 @@ impl BoardView {
         // Own card text so a committed snapshot can replace it without self-borrows.
         COLUMNS.map(|(column, _)| {
             let items = board.column(column).iter().map(|task| {
-                let fields = task.content().as_draft();
+                let fields = task.content().fields();
                 let priority = match fields.priority {
                     Priority::High => "高",
                     Priority::Medium => "中",
@@ -908,7 +908,7 @@ mod tests {
         assert!(board.column(Column::Done).is_empty());
         let tasks = board.column(Column::InProgress);
         assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].content().as_draft().title, " 日本語q? ");
+        assert_eq!(tasks[0].content().fields().title, " 日本語q? ");
         drop(store);
         fs::remove_dir_all(project).unwrap();
     }
@@ -963,7 +963,7 @@ mod tests {
         assert_eq!(
             store.load().unwrap().column(Column::Todo)[0]
                 .content()
-                .as_draft()
+                .fields()
                 .title,
             expected
         );

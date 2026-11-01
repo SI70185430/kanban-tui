@@ -114,7 +114,7 @@ fn title_boundary_survives_reopen_and_overlong_stored_titles_are_not_truncated()
     assert_eq!(
         store.load().unwrap().column(Column::Todo)[0]
             .content()
-            .as_draft()
+            .fields()
             .title,
         title
     );
