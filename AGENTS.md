@@ -11,6 +11,14 @@ Before implementation OR sandbox permission changes, first ensure the record and
 MUST read the environment record first; implementation MUST run in an OMP session started from the intended working directory. Outside Herdr, use `nono run --profile omp-agent-workflows --allow-cwd -- omp`. Inside Herdr, use the approved minimal host-shell exception `HERDR_AGENT=omp bash -c 'nono run --profile omp-agent-workflows --allow-cwd -- omp; exit $?'`; keep host bash for the Herdr hint, without `exec` optimization or a fixed cwd. Both forms use standard defaults; no custom launcher is required. These startup commands supersede the environment record's earlier `--profile omp` commands; its historical observations are not verification of the current profile.
 An existing sandbox session MAY be reused while its profile, permissions and startup conditions remain unchanged. After changing any of these, start a new session with the applicable command above and reverify the affected boundaries before implementation. The record's boundary-check requirements remain mandatory.
 
+## Tool versions
+
+`mise.toml` is the sole source of tool versions and required Rust components. Keep version pins there; update them only when requested, without duplicating them in documentation or `rust-toolchain.toml`.
+Run Rust development commands through `mise exec -- …` (build, test, fmt, clippy, and run); shell activation and mise tasks are not required.
+Use `mise install` to provision the configured toolchain within the approved sandbox and task scope. Retain the existing rustup installation and global default.
+If mise is unavailable or installation is blocked, report the missing prerequisite; do not silently fall back to system Rust.
+
+
 ## Agent skills
 
 ### Issue tracker
