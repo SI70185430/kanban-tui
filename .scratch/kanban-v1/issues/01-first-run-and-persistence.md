@@ -6,12 +6,12 @@
 
 **Status:** ready-for-agent
 
-- [ ] Target the working directory or the explicitly specified project, without automatically searching parent directories or mixing in another project's board.
-- [ ] On first launch, display the storage location defined in the spec and allow creation or cancellation. Cancellation must not create a board. Exclude the DB from Git tracking by default.
-- [ ] Open an existing board. Do not substitute an empty board for a nonexistent project or an unreadable existing DB.
+- [x] Target the working directory or the explicitly specified project, without automatically searching parent directories or mixing in another project's board.
+- [x] On first launch, display the storage location defined in the spec and allow creation or cancellation. Cancellation must not create a board. Exclude the DB from Git tracking by default.
+- [x] Open an existing board. Do not substitute an empty board for a nonexistent project or an unreadable existing DB.
 - [x] Display the three fixed columns, Not Started, In Progress, and Done, and allow task creation with a required title. Do not save on cancellation.
 - [x] Persist confirmed task creation to real SQLite, exit and restart the product, and verify that the same task is present.
-- [ ] Observe the real CLI/TUI path to a temporary project, and record reuse decisions, verification results, and unverified items in Comments. Do not treat successful legacy checks as successful checks of the new product.
+- [x] Observe the real CLI/TUI path to a temporary project, and record reuse decisions, verification results, and unverified items in Comments. Do not treat successful legacy checks as successful checks of the new product.
 
 ## Comments
 
@@ -474,3 +474,75 @@ PRAGMA user_version = 1;
 - `mise exec -- cargo fmt --all -- --check` succeeded. The first test attempt stopped when the linker could not create a temporary file in `/tmp` (Permission denied). `nono why --self --path /tmp --op write` returned ALLOWED, so a nono-specific cause was not confirmed. With the existing repository-local `.nono-tmp` set as TMPDIR, `mise exec -- cargo test --locked --offline --all-targets` passed all 37 tests.
 - A disposable consumer was built through mise and exercised creation, editing, and reopening against real SQLite. It confirmed that `fields()` exposes all edited fields, the previous snapshot remains unchanged, and the `into_draft()` followed by revalidation path still works (`FIELDS_RENAME_SQLITE_SMOKE_OK`). The disposable source, executable, and database fixture were removed.
 - Graphify artifacts were not regenerated and are not evidence for the current code. Ticket status and human-review approvals remain unchanged.
+
+### Issue 01 remaining work: existing evidence, pending review, and unverified cases
+
+- The user approved the proposed reconciliation of existing Comments, user reports, current implementation, and existing tests, and agreed to append it here. This scope is evidence consolidation only. Existing history, acceptance checkboxes, Status, and human-review approvals remain unchanged. No additional product verification, human review, or next-feature implementation is started.
+- An unchecked acceptance item is not evidence of missing implementation. Respect earlier user reports as observations of the version exercised, without extending them to subsequent changes. Conversely, do not require every confirmed normal path to be rerun solely because its evidence is historical. Distinguish source code and test assertions, recorded execution results, and this read-only investigation.
+
+#### Acceptance mapping
+
+| Acceptance item | Existing evidence and current implementation | Remaining treatment |
+| --- | --- | --- |
+| 1. Target cwd or the explicit project without searching parents | `src/cli.rs` resolves the target and selects storage directly beneath it. `tests/cli.rs` asserts parent-board isolation, explicit-path selection, and non-UTF-8 argument handling. Earlier CLI smoke records cover cwd and absolute/relative paths. | Reconcile the evidence for acceptance assessment rather than classifying this as unimplemented. The current explicit-path test is not itself a real-terminal observation of successfully opening an existing board. |
+| 2. First-launch storage display, creation/cancellation, and Git exclusion | `src/cli.rs` displays the location, checks terminal availability, cancels on answers other than y/Y or on EOF, creates a new ignore file, and preserves an existing one. The earlier user-reported CLI confirmation records cancellation, creation, ignore generation, and preservation of a custom ignore file. | Retain that evidence while separating the later TUI connection and clap changes. Do not describe it as a rerun of the complete first-launch interaction on the current configuration. |
+| 3. Open existing boards without substituting an empty board for a nonexistent project or unreadable database | The CLI resolves the project and branches on the existing database; Store opens without CREATE. Existing CLI/Store tests assert rejection without replacement of invalid databases, refusal to create over an existing database, and rejection of unsupported identifiers/versions and invalid stored values. Earlier smoke records include unreadable-database rejection. | Consolidate implementation, test, and execution evidence for assessment. Do not generalize byte equality for particular fixtures into an unchanged-bytes guarantee for every open. Changes from SQLite's standard rollback remain permitted by the current spec. |
+| 4. Three columns, required-title creation, and no save on cancellation | Checked. The earlier title-creation user report confirms Japanese input, rejection of an empty title, and cancellation without adding a task. | Retain the check. Treat evidence and review of subsequent editor/display changes separately. |
+| 5. Real SQLite persistence across exit and restart | Checked. The same user report confirms retention of the title and column after restart. The current TUI updates display state only after both `Store::create_task` and `store.load()` succeed. | Retain the check. Do not describe current source inspection or later narrowly scoped smoke checks as a rerun of the user's restart verification. |
+| 6. Real CLI/TUI observation and records of reuse decisions, results, and unverified cases | Existing Comments record the decision to implement the new model/Store/CLI without reusing legacy implementation or tests, real CLI/TUI and SQLite checks, user reports, and unverified boundaries. | Use this consolidation for acceptance assessment. Evidence consolidation and human approval of subsequent changes are separate; this append alone does not change the checkbox. |
+
+#### Pending review
+
+- The textarea/clap adoption, undersized-terminal restrictions, save-failure guidance, and `TaskContent::fields()` rename followed the user's title-creation verification. Each change's recorded tests, PTY checks, and SQLite checks establish only the exercised scope, not human-review approval.
+- “Small-terminal correction during the human-review walkthrough” explicitly requires a scoped re-review. The later guidance and accessor-rename records also leave review approvals unchanged. Preserve the original observations while identifying the subsequent changes to review and the current review stage.
+- Before resuming human review, read the workflow selected by `AGENT_REVIEW_WORKFLOW` and agree on the stage, scope, and treatment of existing changes. Approval of this consolidation does not authorize review resumption, work-unit approval, ticket completion, Git operations, or implementation of Issues 02/03.
+
+#### Unverified cases and the boundary for additional checks
+
+- Earlier Comments identify stdout-only redirection on first launch and a database appearing while the creation prompt is waiting as unverified. Current terminal checks, Store's non-overwrite behavior, and existing tests are supporting evidence, not proof that these real CLI scenarios were executed.
+- Distinguish earlier CLI smoke evidence from real-terminal records for the current post-clap configuration: the complete first-launch creation/cancellation/Git-exclusion interaction, successful opening of an existing board through an explicit project, a nonexistent project, and a database without read permission. State what current tests and code cover; absence of a particular execution record does not automatically imply missing implementation or a mandatory rerun.
+- Later real-PTY checks cover size recovery, retained input, and save failure, operation stopping, and exit guidance under a real SQLite writer lock. They do not establish injected commit-success/reload-failure or uncertain-commit behavior, IME behavior, every terminal emulator, or terminal restoration after abnormal exit/panic.
+- Do not promote all these unverified cases into mandatory Issue 01 completion criteria. Select any additional checks according to their relationship to acceptance requirements and subsequent changes. Do not import the broader scope of Issue 08 or reinstate custom recovery, backup/restore, external-database monitoring, or exhaustive corruption checks as Issue 01 remaining work.
+
+#### Changes and checks in this consolidation
+
+- Only this Comments section was added and then translated into English at the user's correction. Product code, tests, dependencies, schema, GLOSSARY, ADRs, and sandbox settings were not changed. No new domain concept or design decision required a GLOSSARY or ADR addition.
+- Before editing, the environment-selected sandbox and verification workflows and required environment record, profiles, and skills were readable. The user explicitly confirmed the current startup profile as correct. Checks established the intended cwd and startup ancestry, `NoNewPrivs=1`, `Seccomp=2`, anonymous-file creation inside the repository, write denial for protected profiles, the legacy checkout and review store, and package write denial (`ISSUE01_COMMENTS_GUARDS_OK`). The boundary-check run directory was removed. These are pre-edit environment checks, not new product verification.
+- No tests, build, formatter, linter, or product CLI/TUI smoke were run for this consolidation. Earlier execution results and Graphify artifacts are not new execution evidence from this investigation.
+
+### Approval boundary: committed changes
+
+- The user explicitly decided to treat the committed content as approved for now. The observed HEAD was `87966fe`; the only uncommitted repository change was the preceding Issue 01 evidence-consolidation section. The textarea/clap adoption, undersized-terminal restrictions, save-failure guidance, and `TaskContent::fields()` rename are therefore no longer pending human approval under this decision. Earlier Comments remain historical records of the approval state at the time.
+- This decision is human approval, not new execution evidence, and does not establish that previously unverified scenarios were exercised. Acceptance checkboxes and Status remain unchanged. It does not authorize Git operations or implementation of Issues 02/03.
+
+### Acceptance assessment using existing evidence
+
+- The user authorized assessing the four unchecked acceptance items against existing evidence, updating satisfied checkboxes, and recording remaining unverified cases. This follows the explicit approval of committed content through `87966fe`; it does not require a new review of those committed changes.
+- All four items are assessed as satisfied on the following evidence. The two previously checked task-creation and persistence items remain checked.
+
+| Acceptance item | Basis for checking the item |
+| --- | --- |
+| 1. Project selection and isolation | The recorded CLI smoke successfully opened existing boards from cwd and absolute/relative paths and observed no parent search. Current `src/cli.rs` resolves only cwd or the supplied project and derives storage directly beneath it. Current `tests/cli.rs` asserts parent-board isolation and explicit-target selection, including attached and non-UTF-8 arguments; these assertions were inspected, not rerun here. |
+| 2. First-launch confirmation, cancellation, and Git exclusion | The user's recorded real-terminal report confirms n, empty input, and EOF cancellation without storage creation; y/Y creation; generated ignore contents; preservation of a custom ignore file; and reopening without repeating confirmation. Current CLI code displays the storage path before confirmation, creates only after y/Y, and creates the nested ignore file without overwriting an existing file. The recorded Git-fixture smoke distinguishes default ignore behavior from already-tracked files and preserves the index and root ignore. |
+| 3. Existing-board opening and refusal without empty substitution | Recorded CLI runs successfully opened existing boards and rejected invalid, unsupported-version, and permission-000 databases. The real-terminal reports also confirm reopening and persistence. Current CLI canonicalization rejects a missing project before storage creation, existing database entries take `Store::open`, and open/load errors propagate rather than falling back to creation. The existing invalid-database regression assertion preserves its fixture bytes; this is not a universal byte-preservation guarantee, because the spec permits SQLite's standard rollback. |
+| 6. Real CLI/TUI observations and traceable records | Comments record the from-scratch implementation and non-reuse decision, temporary-project CLI runs, user-reported real TUI creation/cancellation/exit/restart, real SQLite persistence, and later actual-binary PTY resize/save-failure checks. The evidence and its limitations are recorded separately from legacy checks, buffer-only observations, and source/test inspection. |
+
+#### Remaining unverified cases
+
+- First-launch stdout-only redirection and a database appearing while the confirmation prompt waits remain unverified real CLI scenarios. Source safeguards and related tests are supporting evidence, not records that these exact scenarios ran.
+- No new end-to-end rerun of the complete post-clap first-launch sequence, successful existing-board opening through an explicit project, missing-project rejection, or unreadable-database rejection was performed in this assessment. Earlier execution evidence, current source/test assertions, and approval of the committed changes are the stated basis; none is relabeled as a fresh run.
+- Commit-success/reload-failure and uncertain-commit fault injection, IME behavior, every terminal emulator's rendering, and abnormal-exit/panic restoration remain unverified. The recorded writer-lock PTY checks establish the exercised BEGIN-failure path, not those other cases.
+- These limits do not leave an identified unmet Issue 01 acceptance item in this assessment. Do not turn them into an exhaustive fault/terminal matrix, import later-issue requirements, or reinstate deferred recovery and backup/restore work.
+
+#### Scope and result
+
+- All six acceptance checkboxes are now checked. Status remains `ready-for-agent`, which denotes specification readiness; this change neither assigns a new triage state nor declares overall ticket completion or authorizes the next implementation scope.
+- Only this issue's four checkboxes and appended Comments were changed. No product code, tests, dependencies, schema, spec, glossary, ADR, sandbox permissions, tuicr state, or Git history was changed.
+- This was a document/source evidence assessment. No new product tests, build, formatter, linter, or CLI/TUI smoke was run, and no disposable verification data was created.
+
+### Approved 1.0 implementation and verification priority
+
+- The user approved prioritizing normal-use implementation for 1.0 with minimum safeguards: reject invalid input and do not save canceled input; save each operation transactionally without false success; stop after Store failure while retaining input in memory and explaining exit/restart/result checking; reject simultaneous instances, missing projects, unreadable databases, and unsupported formats without empty-board substitution; retain drafts while undersized and restore terminal state on normal exit and handled errors.
+- The normal-use feature scope remains unchanged. Cause-specific recovery UI, automatic draft safekeeping/resumption, custom database repair, backup/restore, external-database-change monitoring, and exhaustive fault or terminal/IME coverage are not prerequisites for 1.0. In-memory input can still be lost, and save outcomes can be uncertain; stopping with an explanation does not guarantee automatic recovery.
+- The spec now states the implementation and verification priority. Check the changed normal-use path through the real CLI/TUI to persistence and restart where relevant; focus abnormal-path checks on affected data protection, failure indication, and operation stop. Keep useful existing regression tests without requiring every failure scenario to be reproduced at every checkpoint. ADR 0002 already matches this decision and is unchanged.
+- This update changes only the spec and this approval record, in English. It does not change acceptance results, ticket status, product code, tests, or Git history, authorize the next implementation scope, or provide new runtime verification evidence. Earlier unverified observations remain unverified.
