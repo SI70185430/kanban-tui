@@ -1197,3 +1197,601 @@ fn deletion_description_scrolls_without_editing_or_changing_the_target() {
         );
     });
 }
+
+fn movement_fixture(
+    view: &mut BoardView,
+    store: &mut Store,
+    counts: [usize; 3],
+) -> (std::path::PathBuf, [Vec<TaskId>; 3]) {
+    let project = std::path::PathBuf::from(view.header.strip_prefix("project: ").unwrap());
+    let ids = std::array::from_fn(|column| {
+        (0..counts[column])
+            .map(|index| {
+                store
+                    .create_task(
+                        COLUMNS[column].0,
+                        &TaskDraft {
+                            title: format!("task-{column}-{index}"),
+                            description: format!("description-{column}-{index}"),
+                            ..TaskDraft::default()
+                        }
+                        .validate()
+                        .unwrap(),
+                    )
+                    .unwrap()
+            })
+            .collect()
+    });
+    *view = BoardView::new(&project, store.load().unwrap());
+    (project, ids)
+}
+
+fn board_order(board: &Board) -> [Vec<TaskId>; 3] {
+    COLUMNS.map(|(column, _)| board.column(column).iter().map(Task::id).collect())
+}
+
+fn projected_order(view: &BoardView) -> [Vec<TaskId>; 3] {
+    let movement = view.movement.as_ref().unwrap();
+    std::array::from_fn(|column| {
+        (0..movement.column_len(&view.board, column))
+            .map(|index| movement.task_at(&view.board, column, index).id())
+            .collect()
+    })
+}
+
+#[test]
+fn movement_preview_clamps_each_hop_and_leaves_intermediate_columns_unchanged() {
+    with_view(|view, store| {
+        let (_, ids) = movement_fixture(view, store, [5, 1, 3]);
+        let none = KeyModifiers::NONE;
+        for _ in 0..4 {
+            press(view, store, KeyCode::Down, none);
+        }
+        let confirmed = store.load().unwrap();
+        press(view, store, KeyCode::Char('m'), none);
+        assert_eq!(view.movement.as_ref().unwrap().id, ids[0][4]);
+        press(view, store, KeyCode::Char('l'), none);
+        assert_eq!((view.column, view.states[1].selected()), (1, Some(1)));
+        press(view, store, KeyCode::Char('h'), none);
+        assert_eq!((view.column, view.states[0].selected()), (0, Some(1)));
+        let mut roundtrip = ids.clone();
+        let target = roundtrip[0].remove(4);
+        roundtrip[0].insert(1, target);
+        assert_eq!(projected_order(view), roundtrip);
+        press(view, store, KeyCode::Right, none);
+        press(view, store, KeyCode::Right, none);
+        assert_eq!((view.column, view.states[2].selected()), (2, Some(1)));
+        assert_eq!(view.board, confirmed);
+        assert_eq!(store.load().unwrap(), confirmed);
+        assert_eq!(view.lengths, [4, 1, 4]);
+        let mut preview = ids.clone();
+        let target = preview[0].remove(4);
+        preview[2].insert(1, target);
+        assert_eq!(projected_order(view), preview);
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| view.draw(frame)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let column_text = |start, end| {
+            (0..24)
+                .flat_map(|y| (start..end).map(move |x| buffer[(x, y)].symbol()))
+                .collect::<String>()
+        };
+        assert!(!column_text(0, 26).contains("task-0-4"));
+        assert!(column_text(54, 80).contains("task-0-4"));
+
+        press(view, store, KeyCode::Enter, none);
+        let mut expected = ids;
+        let target = expected[0].remove(4);
+        expected[2].insert(1, target);
+        assert_eq!(board_order(&store.load().unwrap()), expected);
+        assert_eq!(view.board, store.load().unwrap());
+        assert_eq!(view.selected_task().map(Task::id), Some(target));
+        assert!(view.movement.is_none());
+    });
+}
+
+#[test]
+fn movement_enter_and_m_commit_identity_content_and_checklists_once() {
+    use kanban_tui::model::ChecklistItemDraft;
+
+    for confirm in [KeyCode::Enter, KeyCode::Char('m')] {
+        with_view(|view, store| {
+            let (project, mut ids) = movement_fixture(view, store, [3, 2, 2]);
+            let target = ids[0][1];
+            let content = TaskDraft {
+                title: "移動対象".into(),
+                description: "first\nsecond\n".into(),
+                priority: Priority::High,
+                checklist: vec![
+                    ChecklistItemDraft {
+                        text: "checked".into(),
+                        checked: true,
+                    },
+                    ChecklistItemDraft {
+                        text: "unchecked\ncontinuation".into(),
+                        checked: false,
+                    },
+                ],
+            }
+            .validate()
+            .unwrap();
+            store.edit_task(target, &content).unwrap();
+            *view = BoardView::new(&project, store.load().unwrap());
+            let audit =
+                rusqlite::Connection::open(project.join(".kanban-tui/board.sqlite3")).unwrap();
+            audit
+                .execute_batch(
+                    "CREATE TABLE movement_audit (id INTEGER);
+                     CREATE TRIGGER audit_movement AFTER UPDATE OF column_key ON tasks
+                     BEGIN INSERT INTO movement_audit VALUES (NEW.id); END;",
+                )
+                .unwrap();
+            let none = KeyModifiers::NONE;
+            press(view, store, KeyCode::Down, none);
+            press(view, store, KeyCode::Char('m'), none);
+            for code in [
+                KeyCode::Down,
+                KeyCode::Right,
+                KeyCode::Up,
+                KeyCode::Right,
+                KeyCode::Left,
+            ] {
+                press(view, store, code, none);
+            }
+            assert_eq!(board_order(&store.load().unwrap()), ids);
+            press(view, store, confirm, none);
+            ids[0].remove(1);
+            ids[1].insert(1, target);
+            let saved = store.load().unwrap();
+            assert_eq!(board_order(&saved), ids);
+            assert_eq!(
+                saved.column(Column::InProgress)[1].content().fields(),
+                content.fields()
+            );
+            assert_eq!(view.selected_task().map(Task::id), Some(target));
+            assert_eq!(view.states[1].selected(), Some(1));
+            assert_eq!(view.board, saved);
+            assert_eq!(
+                audit
+                    .query_row("SELECT count(*) FROM movement_audit", [], |row| row
+                        .get::<_, i64>(0))
+                    .unwrap(),
+                1
+            );
+        });
+    }
+}
+
+#[test]
+fn movement_vertical_swaps_stop_at_edges_and_preserve_other_task_order() {
+    with_view(|view, store| {
+        let (_, mut ids) = movement_fixture(view, store, [4, 0, 0]);
+        let none = KeyModifiers::NONE;
+        press(view, store, KeyCode::Down, none);
+        let target = ids[0][1];
+        for code in [KeyCode::Char('J'), KeyCode::Char('K')] {
+            press(view, store, code, KeyModifiers::SHIFT);
+            assert!(view.movement.is_none());
+            assert_eq!(view.selected_task().map(Task::id), Some(target));
+            assert_eq!(board_order(&store.load().unwrap()), ids);
+        }
+        press(view, store, KeyCode::Char('m'), none);
+        for _ in 0..6 {
+            press(view, store, KeyCode::Char('j'), none);
+        }
+        assert_eq!(view.states[0].selected(), Some(3));
+        assert_eq!(
+            projected_order(view)[0],
+            [ids[0][0], ids[0][2], ids[0][3], target]
+        );
+        press(view, store, KeyCode::Char('k'), none);
+        assert_eq!(
+            projected_order(view)[0],
+            [ids[0][0], ids[0][2], target, ids[0][3]]
+        );
+        press(view, store, KeyCode::Enter, none);
+        ids[0].remove(1);
+        ids[0].insert(2, target);
+        assert_eq!(board_order(&store.load().unwrap()), ids);
+        assert_eq!(view.selected_task().map(Task::id), Some(target));
+        press(view, store, KeyCode::Char('m'), none);
+        for _ in 0..6 {
+            press(view, store, KeyCode::Up, none);
+        }
+        assert_eq!(view.states[0].selected(), Some(0));
+        press(view, store, KeyCode::Char('m'), none);
+        ids[0].remove(2);
+        ids[0].insert(0, target);
+        assert_eq!(board_order(&store.load().unwrap()), ids);
+    });
+}
+
+#[test]
+fn movement_empty_columns_and_noop_confirmation_need_no_store_operation() {
+    for confirm in [KeyCode::Enter, KeyCode::Char('m')] {
+        with_view(|view, store| {
+            let (project, ids) = movement_fixture(view, store, [1, 0, 0]);
+            let none = KeyModifiers::NONE;
+            press(view, store, KeyCode::Right, none);
+            press(view, store, KeyCode::Char('m'), none);
+            assert!(view.movement.is_none());
+            press(view, store, KeyCode::Left, none);
+            for code in [KeyCode::Char('J'), KeyCode::Char('K')] {
+                press(view, store, code, KeyModifiers::SHIFT);
+            }
+            assert_eq!(view.selected_task().map(Task::id), Some(ids[0][0]));
+            assert!(view.movement.is_none());
+            let blocker =
+                rusqlite::Connection::open(project.join(".kanban-tui/board.sqlite3")).unwrap();
+            blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+            press(view, store, KeyCode::Char('m'), none);
+            for code in [
+                KeyCode::Left,
+                KeyCode::Up,
+                KeyCode::Down,
+                KeyCode::Right,
+                KeyCode::Right,
+                KeyCode::Right,
+                KeyCode::Up,
+                KeyCode::Down,
+                KeyCode::Left,
+                KeyCode::Left,
+            ] {
+                press(view, store, code, none);
+            }
+            assert_eq!((view.column, view.states[0].selected()), (0, Some(0)));
+            press(view, store, confirm, none);
+            assert!(!view.db_operations_stopped);
+            assert!(view.movement.is_none());
+            blocker.execute_batch("ROLLBACK").unwrap();
+            assert_eq!(board_order(&store.load().unwrap()), ids);
+        });
+    }
+}
+
+#[test]
+fn movement_cancel_restores_all_selection_and_scroll_without_persistence() {
+    with_view(|view, store| {
+        let (_, ids) = movement_fixture(view, store, [16, 10, 2]);
+        let none = KeyModifiers::NONE;
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        for column in 0..2 {
+            for _ in 0..if column == 0 { 12 } else { 8 } {
+                press(view, store, KeyCode::Down, none);
+            }
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+            press(view, store, KeyCode::Right, none);
+        }
+        press(view, store, KeyCode::Left, none);
+        press(view, store, KeyCode::Left, none);
+        let states = view.states;
+        let target = ids[0][12];
+        assert!(states[0].offset() > 0);
+        press(view, store, KeyCode::Char('m'), none);
+        for code in [
+            KeyCode::Right,
+            KeyCode::Right,
+            KeyCode::Up,
+            KeyCode::Left,
+            KeyCode::Up,
+        ] {
+            press(view, store, code, none);
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+        }
+        press(view, store, KeyCode::Esc, none);
+        assert!(view.movement.is_none());
+        assert_eq!(view.column, 0);
+        assert_eq!(view.states, states);
+        assert_eq!(view.selected_task().map(Task::id), Some(target));
+        assert_eq!(board_order(&store.load().unwrap()), ids);
+        assert_eq!(view.board, store.load().unwrap());
+    });
+}
+
+#[test]
+fn movement_blocks_other_modes_and_paste_and_resumes_after_either_small_dimension() {
+    for small in [Rect::new(0, 0, 79, 24), Rect::new(0, 0, 80, 23)] {
+        with_view(|view, store| {
+            let (_, mut ids) = movement_fixture(view, store, [2, 1, 0]);
+            let none = KeyModifiers::NONE;
+            press(view, store, KeyCode::Char('m'), none);
+            press(view, store, KeyCode::Right, none);
+            for code in [
+                KeyCode::Char('n'),
+                KeyCode::Char('e'),
+                KeyCode::Char('d'),
+                KeyCode::Char('o'),
+                KeyCode::Char('?'),
+                KeyCode::Tab,
+                KeyCode::Char('J'),
+                KeyCode::Char('K'),
+                KeyCode::Char('y'),
+            ] {
+                press(view, store, code, none);
+            }
+            view.handle_paste("ignored\npaste", AREA);
+            press(view, store, KeyCode::Char('s'), KeyModifiers::CONTROL);
+            assert!(view.form.is_none());
+            assert!(view.details.is_none());
+            assert!(view.deletion.is_none());
+            assert!(!view.help);
+            assert_eq!((view.column, view.states[1].selected()), (1, Some(0)));
+            for code in [
+                KeyCode::Esc,
+                KeyCode::Enter,
+                KeyCode::Char('m'),
+                KeyCode::Left,
+                KeyCode::Down,
+                KeyCode::Char('n'),
+            ] {
+                assert!(!view.handle_key(KeyEvent::new(code, none), small, store));
+            }
+            view.handle_paste("also ignored", small);
+            assert!(view.movement.is_some());
+            assert_eq!((view.column, view.states[1].selected()), (1, Some(0)));
+            assert_eq!(board_order(&store.load().unwrap()), ids);
+            let mut terminal = Terminal::new(TestBackend::new(small.width, small.height)).unwrap();
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+            terminal.backend_mut().resize(80, 24);
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+            assert!(view.movement.is_some());
+            press(view, store, KeyCode::Down, none);
+            press(view, store, KeyCode::Enter, none);
+            let target = ids[0].remove(0);
+            ids[1].insert(1, target);
+            assert_eq!(board_order(&store.load().unwrap()), ids);
+            assert_eq!(view.selected_task().map(Task::id), Some(target));
+        });
+    }
+}
+
+#[test]
+fn movement_global_exit_never_persists_preview_even_when_undersized() {
+    for area in [AREA, SMALL, Rect::new(0, 0, 80, 23)] {
+        for (code, modifiers) in [
+            (KeyCode::Char('q'), KeyModifiers::NONE),
+            (KeyCode::Char('c'), KeyModifiers::CONTROL),
+        ] {
+            with_view(|view, store| {
+                let (_, ids) = movement_fixture(view, store, [2, 1, 0]);
+                press(view, store, KeyCode::Char('m'), KeyModifiers::NONE);
+                press(view, store, KeyCode::Right, KeyModifiers::NONE);
+                assert!(view.handle_key(KeyEvent::new(code, modifiers), area, store));
+                assert_eq!(board_order(&store.load().unwrap()), ids);
+                assert_eq!(board_order(&view.board), ids);
+            });
+        }
+    }
+}
+
+#[test]
+fn movement_failures_preserve_pre_move_scroll_after_render_and_resize() {
+    for committed in [false, true] {
+        with_view(|view, store| {
+            let (project, ids) = movement_fixture(view, store, [14, 0, 0]);
+            let none = KeyModifiers::NONE;
+            for _ in 0..12 {
+                press(view, store, KeyCode::Down, none);
+            }
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+            let states = view.states;
+            assert!(states[0].offset() > 0);
+            let confirmed = store.load().unwrap();
+            let fault =
+                rusqlite::Connection::open(project.join(".kanban-tui/board.sqlite3")).unwrap();
+            if committed {
+                fault
+                    .execute_batch(
+                        "CREATE TRIGGER fail_move_scroll_reload AFTER UPDATE OF column_key ON tasks
+                         BEGIN UPDATE tasks SET title=' ' WHERE id=NEW.id; END;",
+                    )
+                    .unwrap();
+            } else {
+                fault.execute_batch("BEGIN IMMEDIATE").unwrap();
+            }
+            press(view, store, KeyCode::Char('m'), none);
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+            press(view, store, KeyCode::Right, none);
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+            press(view, store, KeyCode::Enter, none);
+            assert!(view.db_operations_stopped);
+            for _ in 0..2 {
+                terminal.draw(|frame| view.draw(frame)).unwrap();
+                assert_eq!(view.states, states);
+                assert_eq!(view.board, confirmed);
+                assert_eq!(view.selected_task().map(Task::id), Some(ids[0][12]));
+            }
+            for (width, height) in [(79, 24), (80, 23)] {
+                let mut small = Terminal::new(TestBackend::new(width, height)).unwrap();
+                small.draw(|frame| view.draw(frame)).unwrap();
+                terminal.draw(|frame| view.draw(frame)).unwrap();
+                assert_eq!(view.states, states);
+            }
+            if !committed {
+                fault.execute_batch("ROLLBACK").unwrap();
+            }
+        });
+    }
+}
+
+#[test]
+fn movement_save_failure_restores_confirmed_selection_and_freezes_actions() {
+    with_view(|view, store| {
+        let (project, ids) = movement_fixture(view, store, [3, 2, 1]);
+        let none = KeyModifiers::NONE;
+        press(view, store, KeyCode::Down, none);
+        let states = view.states;
+        let confirmed = store.load().unwrap();
+        press(view, store, KeyCode::Char('m'), none);
+        press(view, store, KeyCode::Right, none);
+        press(view, store, KeyCode::Down, none);
+        let blocker =
+            rusqlite::Connection::open(project.join(".kanban-tui/board.sqlite3")).unwrap();
+        blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+        press(view, store, KeyCode::Enter, none);
+        assert!(view.db_operations_stopped);
+        assert!(view.movement.as_ref().unwrap().error.is_some());
+        assert_eq!(view.board, confirmed);
+        assert_eq!(view.column, 0);
+        assert_eq!(view.states, states);
+        assert_eq!(view.selected_task().map(Task::id), Some(ids[0][1]));
+        blocker.execute_batch("ROLLBACK").unwrap();
+        for code in [
+            KeyCode::Enter,
+            KeyCode::Char('m'),
+            KeyCode::Esc,
+            KeyCode::Char('n'),
+            KeyCode::Char('e'),
+            KeyCode::Char('d'),
+            KeyCode::Right,
+            KeyCode::Char('?'),
+        ] {
+            press(view, store, code, none);
+        }
+        view.handle_paste("ignored", AREA);
+        assert!(view.movement.as_ref().unwrap().error.is_some());
+        assert_eq!(view.board, confirmed);
+        assert_eq!(view.states, states);
+        assert!(view.form.is_none());
+        assert!(view.deletion.is_none());
+        let actual = blocker
+            .prepare("SELECT id FROM tasks ORDER BY column_key,position")
+            .unwrap()
+            .query_map([], |row| row.get::<_, i64>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(actual.len(), 6);
+        let unchanged: i64 = blocker
+            .query_row(
+                "SELECT count(*) FROM tasks WHERE id=? AND column_key=(SELECT column_key FROM tasks WHERE id=?) AND position=1",
+                [ids[0][1].get(), ids[0][0].get()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(unchanged, 1);
+        assert!(view.handle_key(KeyEvent::new(KeyCode::Char('q'), none), SMALL, store));
+    });
+}
+
+#[test]
+fn movement_reload_failure_after_commit_keeps_prior_snapshot_and_never_retries() {
+    with_view(|view, store| {
+        let (project, ids) = movement_fixture(view, store, [3, 2, 1]);
+        let none = KeyModifiers::NONE;
+        press(view, store, KeyCode::Down, none);
+        let states = view.states;
+        let confirmed = store.load().unwrap();
+        let fault = rusqlite::Connection::open(project.join(".kanban-tui/board.sqlite3")).unwrap();
+        fault
+            .execute_batch(
+                "CREATE TRIGGER fail_movement_reload AFTER UPDATE OF column_key ON tasks
+                 BEGIN UPDATE tasks SET title=' '; END;",
+            )
+            .unwrap();
+        press(view, store, KeyCode::Char('m'), none);
+        press(view, store, KeyCode::Right, none);
+        press(view, store, KeyCode::Enter, none);
+        assert!(view.db_operations_stopped);
+        assert!(view.movement.as_ref().unwrap().error.is_some());
+        assert_eq!(view.board, confirmed);
+        assert_eq!(view.column, 0);
+        assert_eq!(view.states, states);
+        assert_eq!(view.selected_task().map(Task::id), Some(ids[0][1]));
+        let moved: i64 = fault
+            .query_row(
+                "SELECT count(*) FROM tasks WHERE id=? AND column_key=(SELECT column_key FROM tasks WHERE id=?) AND position=1",
+                [ids[0][1].get(), ids[1][0].get()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(moved, 1);
+        fault
+            .execute_batch("DROP TRIGGER fail_movement_reload; UPDATE tasks SET title='repaired';")
+            .unwrap();
+        for code in [
+            KeyCode::Enter,
+            KeyCode::Char('m'),
+            KeyCode::Esc,
+            KeyCode::Left,
+            KeyCode::Char('n'),
+            KeyCode::Char('d'),
+        ] {
+            press(view, store, code, none);
+        }
+        assert_eq!(view.board, confirmed);
+        assert_eq!(view.states, states);
+        assert!(view.movement.as_ref().unwrap().error.is_some());
+        let still_moved: i64 = fault
+            .query_row(
+                "SELECT count(*) FROM tasks WHERE id=? AND column_key=(SELECT column_key FROM tasks WHERE id=?) AND position=1",
+                [ids[0][1].get(), ids[1][0].get()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(still_moved, 1);
+        assert!(view.handle_key(
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            SMALL,
+            store,
+        ));
+    });
+}
+
+#[test]
+fn movement_preview_scroll_follows_the_fixed_task_identity() {
+    with_view(|view, store| {
+        let (_, ids) = movement_fixture(view, store, [16, 16, 0]);
+        let none = KeyModifiers::NONE;
+        let target = ids[0][0];
+        press(view, store, KeyCode::Char('m'), none);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        for _ in 0..14 {
+            press(view, store, KeyCode::Down, none);
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+        }
+        assert_eq!(view.states[0].selected(), Some(14));
+        assert!(view.states[0].offset() > 0);
+        assert_eq!(projected_order(view)[0][14], target);
+        press(view, store, KeyCode::Right, none);
+        terminal.draw(|frame| view.draw(frame)).unwrap();
+        assert_eq!(view.states[1].selected(), Some(14));
+        assert!(view.states[1].offset() > 0);
+        let screen = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(screen.contains("task-0-0"));
+        assert_eq!(projected_order(view)[1][14], target);
+        assert_eq!(board_order(&store.load().unwrap()), ids);
+        press(view, store, KeyCode::Esc, none);
+        assert_eq!(view.selected_task().map(Task::id), Some(target));
+        assert_eq!(view.states[0].offset(), 0);
+    });
+}
+
+#[test]
+fn movement_cannot_start_inside_existing_modals() {
+    for open in [
+        KeyCode::Char('n'),
+        KeyCode::Char('e'),
+        KeyCode::Char('d'),
+        KeyCode::Char('o'),
+        KeyCode::Char('?'),
+    ] {
+        with_view(|view, store| {
+            let (_, ids) = movement_fixture(view, store, [2, 1, 0]);
+            let none = KeyModifiers::NONE;
+            press(view, store, open, none);
+            press(view, store, KeyCode::Char('m'), none);
+            assert!(view.movement.is_none());
+            assert_eq!(board_order(&store.load().unwrap()), ids);
+            assert_eq!(board_order(&view.board), ids);
+        });
+    }
+}
