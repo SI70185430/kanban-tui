@@ -1,0 +1,798 @@
+use super::*;
+use kanban_tui::model::TaskDraft;
+use kanban_tui::store::Store;
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use std::fs;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const AREA: Rect = Rect::new(0, 0, 80, 24);
+const SMALL: Rect = Rect::new(0, 0, 79, 24);
+
+fn with_view(test: impl FnOnce(&mut BoardView, &mut Store)) {
+    let project = std::env::temp_dir().join(format!(
+        "kanban-editor-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&project).unwrap();
+    let mut store = Store::create(&project).unwrap();
+    let mut view = BoardView::new(&project, store.load().unwrap());
+    test(&mut view, &mut store);
+    drop(store);
+    fs::remove_dir_all(project).unwrap();
+}
+
+fn press(view: &mut BoardView, store: &mut Store, code: KeyCode, modifiers: KeyModifiers) -> bool {
+    view.handle_key(KeyEvent::new(code, modifiers), AREA, store)
+}
+
+#[test]
+fn midline_edits_keep_app_clipboard_across_cancel_and_save() {
+    with_view(|view, store| {
+        let none = KeyModifiers::NONE;
+        let ctrl = KeyModifiers::CONTROL;
+        press(view, store, KeyCode::Char('n'), none);
+        view.handle_paste("ab日d", AREA);
+        press(view, store, KeyCode::Home, none);
+        press(view, store, KeyCode::Right, none);
+        press(view, store, KeyCode::Delete, none);
+        press(view, store, KeyCode::Char('b'), none);
+        assert_eq!(view.form.as_ref().unwrap().title.lines(), ["ab日d"]);
+        press(view, store, KeyCode::Right, KeyModifiers::SHIFT);
+        let selection = view.form.as_ref().unwrap().title.selection_range();
+        assert!(!press(view, store, KeyCode::Char('c'), ctrl));
+        assert_eq!(view.clipboard, "日");
+        assert_eq!(
+            view.form.as_ref().unwrap().title.selection_range(),
+            selection
+        );
+        press(view, store, KeyCode::Char('x'), ctrl);
+        assert_eq!(view.form.as_ref().unwrap().title.lines(), ["abd"]);
+        press(view, store, KeyCode::Backspace, none);
+        press(view, store, KeyCode::Delete, none);
+        assert_eq!(view.form.as_ref().unwrap().title.lines(), ["a"]);
+        assert_eq!(view.clipboard, "日");
+        // No selection: copy and cut must preserve the existing clipboard.
+        assert!(!press(view, store, KeyCode::Char('c'), ctrl));
+        press(view, store, KeyCode::Char('x'), ctrl);
+        assert_eq!(view.clipboard, "日");
+        press(view, store, KeyCode::Esc, none);
+        press(view, store, KeyCode::Char('y'), none);
+        press(view, store, KeyCode::Char('n'), none);
+        press(view, store, KeyCode::Char('v'), ctrl);
+        assert_eq!(view.form.as_ref().unwrap().title.lines(), ["日"]);
+        press(view, store, KeyCode::Char('s'), ctrl);
+        assert!(view.form.is_none());
+        assert_eq!(store.load().unwrap().column(Column::Todo).len(), 1);
+        press(view, store, KeyCode::Char('n'), none);
+        press(view, store, KeyCode::Char('v'), ctrl);
+        assert_eq!(view.form.as_ref().unwrap().title.lines(), ["日"]);
+        // Histories belong to the new form, not the canceled or saved form.
+        press(view, store, KeyCode::Char('z'), ctrl);
+        assert!(view.form.as_ref().unwrap().title.is_empty());
+        for character in ['b', 'd', 'e', 'f', 'h', 'k', 'u', 'w'] {
+            press(view, store, KeyCode::Char(character), ctrl);
+        }
+        assert!(view.form.as_ref().unwrap().title.is_empty());
+        assert_eq!(view.clipboard, "日");
+    });
+}
+
+#[test]
+fn validation_retains_cursor_selection_and_undo_redo_history() {
+    with_view(|view, store| {
+        press(view, store, KeyCode::Char('n'), KeyModifiers::NONE);
+        let overlong = "日".repeat(40);
+        view.handle_paste(&overlong, AREA);
+        press(view, store, KeyCode::Home, KeyModifiers::SHIFT);
+        let editor = &view.form.as_ref().unwrap().title;
+        let cursor = editor.cursor();
+        let selection = editor.selection_range();
+        press(view, store, KeyCode::Char('s'), KeyModifiers::CONTROL);
+        let creation = view.form.as_ref().unwrap();
+        assert!(creation.error.is_some());
+        assert_eq!(creation.title.lines(), [overlong.as_str()]);
+        assert_eq!(creation.title.cursor(), cursor);
+        assert_eq!(creation.title.selection_range(), selection);
+        assert!(!view.db_operations_stopped);
+        press(view, store, KeyCode::Char('z'), KeyModifiers::CONTROL);
+        assert!(view.form.as_ref().unwrap().title.is_empty());
+        press(view, store, KeyCode::Char('y'), KeyModifiers::CONTROL);
+        assert_eq!(
+            view.form.as_ref().unwrap().title.lines(),
+            [overlong.as_str()]
+        );
+        assert!(store.load().unwrap().column(Column::Todo).is_empty());
+    });
+}
+
+#[test]
+fn multiline_paste_rejects_entire_event_without_changing_editor_history() {
+    with_view(|view, store| {
+        view.handle_paste("outside", AREA);
+        assert!(view.form.is_none());
+        press(view, store, KeyCode::Char('n'), KeyModifiers::NONE);
+        view.handle_paste("abc", AREA);
+        press(view, store, KeyCode::Home, KeyModifiers::NONE);
+        press(view, store, KeyCode::Right, KeyModifiers::NONE);
+        press(view, store, KeyCode::Right, KeyModifiers::SHIFT);
+        let editor = &view.form.as_ref().unwrap().title;
+        let cursor = editor.cursor();
+        let selection = editor.selection_range();
+        for rejected in ["x\ny", "\r", "\r\n"] {
+            view.handle_paste(rejected, AREA);
+            let creation = view.form.as_ref().unwrap();
+            assert!(creation.error.is_some());
+            assert_eq!(creation.title.lines(), ["abc"]);
+            assert_eq!(creation.title.cursor(), cursor);
+            assert_eq!(creation.title.selection_range(), selection);
+        }
+        press(view, store, KeyCode::Char('z'), KeyModifiers::CONTROL);
+        assert!(view.form.as_ref().unwrap().title.is_empty());
+        press(view, store, KeyCode::Char('y'), KeyModifiers::CONTROL);
+        assert_eq!(view.form.as_ref().unwrap().title.lines(), ["abc"]);
+    });
+}
+
+#[test]
+fn small_forms_hide_input_and_preserve_editing_state_until_recovery_or_cancel() {
+    for small in [
+        Rect::new(0, 0, 79, 24),
+        Rect::new(0, 0, 80, 23),
+        Rect::new(0, 0, 1, 1),
+    ] {
+        with_view(|view, store| {
+            press(view, store, KeyCode::Char('n'), KeyModifiers::NONE);
+            view.handle_paste("hidden-draft", AREA);
+            press(view, store, KeyCode::Home, KeyModifiers::NONE);
+            press(view, store, KeyCode::Right, KeyModifiers::SHIFT);
+            view.clipboard = "clipboard".into();
+            let cursor = view.form.as_ref().unwrap().title.cursor();
+            let selection = view.form.as_ref().unwrap().title.selection_range();
+            for modifiers in [
+                KeyModifiers::NONE,
+                KeyModifiers::SHIFT,
+                KeyModifiers::CONTROL,
+            ] {
+                for code in [
+                    KeyCode::Home,
+                    KeyCode::End,
+                    KeyCode::Left,
+                    KeyCode::Right,
+                    KeyCode::Char('a'),
+                    KeyCode::Char('c'),
+                    KeyCode::Char('x'),
+                    KeyCode::Char('v'),
+                    KeyCode::Char('z'),
+                    KeyCode::Char('y'),
+                    KeyCode::Char('s'),
+                    KeyCode::Tab,
+                    KeyCode::Char('q'),
+                    KeyCode::Char('?'),
+                    KeyCode::Backspace,
+                    KeyCode::Delete,
+                    KeyCode::Enter,
+                ] {
+                    assert!(!view.handle_key(KeyEvent::new(code, modifiers), small, store));
+                }
+            }
+            view.handle_paste("ignored", small);
+            let creation = view.form.as_ref().unwrap();
+            assert_eq!(creation.title.lines(), ["hidden-draft"]);
+            assert_eq!(creation.title.cursor(), cursor);
+            assert_eq!(creation.title.selection_range(), selection);
+            assert_eq!(view.clipboard, "clipboard");
+            assert!(store.load().unwrap().column(Column::Todo).is_empty());
+
+            let mut terminal = Terminal::new(TestBackend::new(small.width, small.height)).unwrap();
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+            let screen = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            assert!(!screen.contains("hidden-draft"));
+
+            terminal.backend_mut().resize(80, 24);
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+            let screen = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            assert!(screen.contains("hidden-draft"));
+            assert_eq!(view.form.as_ref().unwrap().title.cursor(), cursor);
+            assert_eq!(
+                view.form.as_ref().unwrap().title.selection_range(),
+                selection
+            );
+            press(view, store, KeyCode::Char('z'), KeyModifiers::CONTROL);
+            assert!(view.form.as_ref().unwrap().title.is_empty());
+            press(view, store, KeyCode::Char('y'), KeyModifiers::CONTROL);
+            assert_eq!(view.form.as_ref().unwrap().title.lines(), ["hidden-draft"]);
+            assert!(!view.handle_key(
+                KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+                small,
+                store
+            ));
+            assert!(view.form.as_ref().unwrap().discard_confirmation);
+            assert_eq!(view.form.as_ref().unwrap().title.lines(), ["hidden-draft"]);
+            // Destructive confirmation remains blocked until the terminal recovers.
+            view.handle_key(
+                KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+                small,
+                store,
+            );
+            assert!(view.form.is_some());
+            press(view, store, KeyCode::Char('y'), KeyModifiers::NONE);
+            assert!(view.form.is_none());
+            assert_eq!(view.clipboard, "clipboard");
+            assert!(store.load().unwrap().column(Column::Todo).is_empty());
+            assert!(view.handle_key(
+                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+                small,
+                store
+            ));
+            assert!(view.handle_key(
+                KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                small,
+                store
+            ));
+        });
+    }
+}
+
+#[test]
+fn select_all_includes_editable_text_beyond_native_jump_limit() {
+    with_view(|view, store| {
+        press(view, store, KeyCode::Char('n'), KeyModifiers::NONE);
+        let title = "a".repeat(usize::from(u16::MAX) + 1);
+        view.handle_paste(&title, AREA);
+        press(view, store, KeyCode::Char('a'), KeyModifiers::CONTROL);
+        press(view, store, KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert_eq!(view.clipboard, title);
+    });
+}
+
+#[test]
+fn only_active_column_highlights_while_other_columns_remember_selection_and_scroll() {
+    let project = std::env::temp_dir().join(format!(
+        "kanban-highlight-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&project).unwrap();
+    let mut store = Store::create(&project).unwrap();
+    for (column, _) in COLUMNS {
+        for index in 0..14 {
+            let content = TaskDraft {
+                title: format!("task-{index:02}"),
+                ..TaskDraft::default()
+            }
+            .validate()
+            .unwrap();
+            store.create_task(column, &content).unwrap();
+        }
+    }
+    let mut view = BoardView::new(&project, store.load().unwrap());
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let area = Rect::new(0, 0, 80, 24);
+    let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    let assert_highlight = |terminal: &Terminal<TestBackend>, active: usize| {
+        let columns =
+            Layout::horizontal([Constraint::Ratio(1, 3); 3]).split(Rect::new(0, 1, 80, 22));
+        let buffer = terminal.backend().buffer();
+        for (index, column) in columns.iter().enumerate() {
+            let cells = (column.y..column.bottom())
+                .flat_map(|y| (column.x..column.right()).map(move |x| &buffer[(x, y)]));
+            assert_eq!(
+                cells
+                    .clone()
+                    .any(|cell| cell.modifier.contains(Modifier::REVERSED)),
+                index == active,
+                "column {index} reversed highlight"
+            );
+            assert_eq!(
+                cells.filter(|cell| cell.symbol() == ">").count(),
+                usize::from(index == active),
+                "column {index} selection marker"
+            );
+        }
+    };
+    terminal.draw(|frame| view.draw(frame)).unwrap();
+    assert_highlight(&terminal, 0);
+    for _ in 0..13 {
+        view.handle_key(key(KeyCode::Down), area, &mut store);
+    }
+    terminal.draw(|frame| view.draw(frame)).unwrap();
+    let offset = view.states[0].offset();
+    assert!(offset > 0);
+    view.handle_key(key(KeyCode::Right), area, &mut store);
+    terminal.draw(|frame| view.draw(frame)).unwrap();
+    assert_highlight(&terminal, 1);
+    assert_eq!(view.states[0].selected(), Some(13));
+    assert_eq!(view.states[0].offset(), offset);
+    view.handle_key(key(KeyCode::Left), area, &mut store);
+    terminal.draw(|frame| view.draw(frame)).unwrap();
+    assert_highlight(&terminal, 0);
+    assert_eq!(view.states[0].selected(), Some(13));
+    assert_eq!(view.states[0].offset(), offset);
+    drop(store);
+    fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
+fn selection_scrolls_and_survives_small_windows_help_and_empty_columns() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let project = std::env::temp_dir().join(format!("kanban-view-{}-{stamp}", std::process::id()));
+    fs::create_dir(&project).unwrap();
+    let mut store = Store::create(&project).unwrap();
+    for index in 0..14 {
+        let content = TaskDraft {
+            title: format!("日本語タスク{index:02}"),
+            ..TaskDraft::default()
+        }
+        .validate()
+        .unwrap();
+        store.create_task(Column::Todo, &content).unwrap();
+    }
+    let board = store.load().unwrap();
+    // Keep a real store available to the shared input handler.
+    let mut view = BoardView::new(&project, board);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let area = Rect::new(0, 0, 80, 24);
+    let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    for _ in 0..30 {
+        assert!(!view.handle_key(key(KeyCode::Down), area, &mut store));
+    }
+    terminal.draw(|frame| view.draw(frame)).unwrap();
+    assert_eq!(view.states[0].selected(), Some(13));
+    let screen = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|cell| cell.symbol())
+        // Ignore padding cells, including the second cell of Japanese glyphs.
+        .filter(|symbol| *symbol != " ")
+        .collect::<String>();
+    assert!(screen.contains("日本語タスク13"));
+    assert!(!screen.contains("日本語タスク00"));
+
+    let small = Rect::new(0, 0, 79, 24);
+    view.handle_key(key(KeyCode::Up), small, &mut store);
+    view.handle_key(key(KeyCode::Right), small, &mut store);
+    view.handle_key(key(KeyCode::Char('?')), small, &mut store);
+    assert_eq!(view.column, 0);
+    assert_eq!(view.states[0].selected(), Some(13));
+    assert!(!view.help);
+
+    view.handle_key(key(KeyCode::Char('?')), area, &mut store);
+    view.handle_key(key(KeyCode::Up), area, &mut store);
+    view.handle_key(key(KeyCode::Right), area, &mut store);
+    assert_eq!(view.column, 0);
+    assert_eq!(view.states[0].selected(), Some(13));
+    view.handle_key(key(KeyCode::Esc), area, &mut store);
+    view.handle_key(key(KeyCode::Right), area, &mut store);
+    view.handle_key(key(KeyCode::Down), area, &mut store);
+    assert_eq!(view.column, 1);
+    assert_eq!(view.states[1].selected(), None);
+    view.handle_key(key(KeyCode::Left), area, &mut store);
+    view.handle_key(key(KeyCode::Up), area, &mut store);
+    assert_eq!(view.states[0].selected(), Some(12));
+    assert!(view.handle_key(key(KeyCode::Char('q')), small, &mut store));
+    drop(store);
+    fs::remove_dir_all(&project).unwrap();
+}
+
+#[test]
+fn creation_preserves_invalid_input_cancels_and_reopens_committed_titles() {
+    let project = std::env::temp_dir().join(format!(
+        "kanban-create-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&project).unwrap();
+    let mut store = Store::create(&project).unwrap();
+    let mut view = BoardView::new(&project, store.load().unwrap());
+    let area = Rect::new(0, 0, 80, 24);
+    let mut press = |view: &mut BoardView, code| {
+        let modifiers = if code == KeyCode::Char('s') {
+            KeyModifiers::CONTROL
+        } else {
+            KeyModifiers::NONE
+        };
+        view.handle_key(KeyEvent::new(code, modifiers), area, &mut store)
+    };
+    press(&mut view, KeyCode::Right);
+    press(&mut view, KeyCode::Char('n'));
+    press(&mut view, KeyCode::Char('　'));
+    press(&mut view, KeyCode::Char('s'));
+    assert_eq!(view.form.as_ref().unwrap().title.lines(), ["　"]);
+    assert!(view.form.as_ref().unwrap().error.is_some());
+    press(&mut view, KeyCode::Esc);
+    press(&mut view, KeyCode::Char('y'));
+    press(&mut view, KeyCode::Char('n'));
+    for character in " 日本語q? ".chars() {
+        assert!(!press(&mut view, KeyCode::Char(character)));
+    }
+    press(&mut view, KeyCode::Char('s'));
+    assert!(view.form.is_none());
+    assert_eq!(view.states[1].selected(), Some(0));
+    press(&mut view, KeyCode::Char('n'));
+    press(&mut view, KeyCode::Char('消'));
+    press(&mut view, KeyCode::Esc);
+    press(&mut view, KeyCode::Char('y'));
+    drop(store);
+    let mut store = Store::open(&project).unwrap();
+    let board = store.load().unwrap();
+    assert!(board.column(Column::Todo).is_empty());
+    assert!(board.column(Column::Done).is_empty());
+    let tasks = board.column(Column::InProgress);
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].content().fields().title, " 日本語q? ");
+    drop(store);
+    fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
+fn creation_validates_title_length_on_save_and_allows_correction() {
+    let project = std::env::temp_dir().join(format!(
+        "kanban-title-limit-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&project).unwrap();
+    let mut store = Store::create(&project).unwrap();
+    let mut view = BoardView::new(&project, store.load().unwrap());
+    let area = Rect::new(0, 0, 80, 24);
+    let press = |view: &mut BoardView, store: &mut Store, code| {
+        let modifiers = if code == KeyCode::Char('s') {
+            KeyModifiers::CONTROL
+        } else {
+            KeyModifiers::NONE
+        };
+        view.handle_key(KeyEvent::new(code, modifiers), area, store)
+    };
+    press(&mut view, &mut store, KeyCode::Char('n'));
+    let expected = "日".repeat(39);
+    for character in expected.chars() {
+        press(&mut view, &mut store, KeyCode::Char(character));
+    }
+    press(&mut view, &mut store, KeyCode::Char('追'));
+    let overlong = format!("{expected}追");
+    assert_eq!(
+        view.form.as_ref().unwrap().title.lines(),
+        [overlong.as_str()]
+    );
+    assert!(view.form.as_ref().unwrap().error.is_none());
+    press(&mut view, &mut store, KeyCode::Char('s'));
+    assert_eq!(
+        view.form.as_ref().unwrap().title.lines(),
+        [overlong.as_str()]
+    );
+    assert!(view.form.as_ref().unwrap().error.is_some());
+    assert!(!view.db_operations_stopped);
+    assert!(store.load().unwrap().column(Column::Todo).is_empty());
+    press(&mut view, &mut store, KeyCode::Backspace);
+    assert_eq!(
+        view.form.as_ref().unwrap().title.lines(),
+        [expected.as_str()]
+    );
+    assert!(view.form.as_ref().unwrap().error.is_none());
+    press(&mut view, &mut store, KeyCode::Char('s'));
+    assert!(view.form.is_none());
+    drop(store);
+    let mut store = Store::open(&project).unwrap();
+    assert_eq!(
+        store.load().unwrap().column(Column::Todo)[0]
+            .content()
+            .fields()
+            .title,
+        expected
+    );
+    drop(store);
+    fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
+fn failed_save_retains_draft_and_prevents_retry_or_false_success() {
+    let project = std::env::temp_dir().join(format!(
+        "kanban-failed-create-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&project).unwrap();
+    let mut store = Store::create(&project).unwrap();
+    let mut view = BoardView::new(&project, store.load().unwrap());
+    let blocker = rusqlite::Connection::open(project.join(".kanban-tui/board.sqlite3")).unwrap();
+    blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let area = Rect::new(0, 0, 80, 24);
+    for code in [KeyCode::Char('n'), KeyCode::Char('残')] {
+        view.handle_key(KeyEvent::new(code, KeyModifiers::NONE), area, &mut store);
+    }
+    view.handle_key(
+        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
+        area,
+        &mut store,
+    );
+    let cursor = view.form.as_ref().unwrap().title.cursor();
+    let selection = view.form.as_ref().unwrap().title.selection_range();
+    view.handle_key(
+        KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
+        area,
+        &mut store,
+    );
+    assert!(view.db_operations_stopped);
+    assert_eq!(view.form.as_ref().unwrap().title.lines(), ["残"]);
+    assert_eq!(view.lengths, [0, 0, 0]);
+    blocker.execute_batch("ROLLBACK").unwrap();
+    view.handle_key(
+        KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
+        area,
+        &mut store,
+    );
+    assert!(view.form.as_ref().unwrap().error.is_some());
+    assert_eq!(view.form.as_ref().unwrap().title.lines(), ["残"]);
+    assert_eq!(view.form.as_ref().unwrap().title.cursor(), cursor);
+    assert_eq!(
+        view.form.as_ref().unwrap().title.selection_range(),
+        selection
+    );
+    view.clipboard = "unchanged".into();
+    for character in ['x', 'v', 'z', 'y'] {
+        view.handle_key(
+            KeyEvent::new(KeyCode::Char(character), KeyModifiers::CONTROL),
+            area,
+            &mut store,
+        );
+    }
+    for code in [
+        KeyCode::Char('!'),
+        KeyCode::Backspace,
+        KeyCode::Delete,
+        KeyCode::Enter,
+    ] {
+        view.handle_key(KeyEvent::new(code, KeyModifiers::NONE), area, &mut store);
+    }
+    view.handle_paste("ignored", area);
+    assert_eq!(view.form.as_ref().unwrap().title.lines(), ["残"]);
+    assert_eq!(view.form.as_ref().unwrap().title.cursor(), cursor);
+    assert_eq!(
+        view.form.as_ref().unwrap().title.selection_range(),
+        selection
+    );
+    assert_eq!(view.clipboard, "unchanged");
+    assert!(!view.handle_key(
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        SMALL,
+        &mut store
+    ));
+    assert_eq!(view.clipboard, "unchanged");
+    view.handle_key(
+        KeyEvent::new(KeyCode::Home, KeyModifiers::NONE),
+        SMALL,
+        &mut store,
+    );
+    assert_eq!(view.form.as_ref().unwrap().title.cursor(), cursor);
+    assert!(view.handle_key(
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+        SMALL,
+        &mut store
+    ));
+    drop(blocker);
+    drop(store);
+    let mut store = Store::open(&project).unwrap();
+    assert!(store.load().unwrap().column(Column::Todo).is_empty());
+    drop(store);
+    fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
+fn form_save_and_discard_keep_multiline_drafts_separate_from_saved_content() {
+    with_view(|view, store| {
+        let none = KeyModifiers::NONE;
+        let ctrl = KeyModifiers::CONTROL;
+        press(view, store, KeyCode::Char('n'), none);
+        view.handle_paste("作成", AREA);
+        press(view, store, KeyCode::Enter, none);
+        assert!(view.form.is_some());
+        assert!(store.load().unwrap().column(Column::Todo).is_empty());
+        press(view, store, KeyCode::Tab, none);
+        view.handle_paste("一行\r\n二行", AREA);
+        press(view, store, KeyCode::Enter, none);
+        view.handle_paste("末尾", AREA);
+        press(view, store, KeyCode::Char('s'), ctrl);
+        assert_eq!(
+            store.load().unwrap().column(Column::Todo)[0]
+                .content()
+                .fields()
+                .description,
+            "一行\n二行\n末尾"
+        );
+
+        press(view, store, KeyCode::Char('e'), none);
+        press(view, store, KeyCode::Tab, none);
+        press(view, store, KeyCode::Char('a'), ctrl);
+        view.handle_paste("変更中\n未保存", AREA);
+        press(view, store, KeyCode::Home, KeyModifiers::SHIFT);
+        let editor = &view.form.as_ref().unwrap().description;
+        let cursor = editor.cursor();
+        let selection = editor.selection_range();
+        press(view, store, KeyCode::Esc, none);
+        press(view, store, KeyCode::Char('s'), ctrl);
+        view.handle_paste("ignored", AREA);
+        press(view, store, KeyCode::Char('n'), none);
+        let editor = &view.form.as_ref().unwrap().description;
+        assert_eq!(editor.lines(), ["変更中", "未保存"]);
+        assert_eq!(editor.cursor(), cursor);
+        assert_eq!(editor.selection_range(), selection);
+        press(view, store, KeyCode::Esc, none);
+        press(view, store, KeyCode::Esc, none);
+        assert!(!view.form.as_ref().unwrap().discard_confirmation);
+        press(view, store, KeyCode::Esc, none);
+        press(view, store, KeyCode::Char('y'), none);
+        assert!(view.form.is_none());
+        assert_eq!(
+            view.selected_task().unwrap().content().fields().description,
+            "一行\n二行\n末尾"
+        );
+        assert_eq!(
+            store.load().unwrap().column(Column::Todo)[0]
+                .content()
+                .fields()
+                .description,
+            "一行\n二行\n末尾"
+        );
+    });
+}
+
+#[test]
+fn editing_keeps_task_identity_order_and_fields_outside_the_form() {
+    use kanban_tui::model::ChecklistItemDraft;
+
+    with_view(|view, store| {
+        let original = TaskDraft {
+            title: "編集対象".into(),
+            description: "元の\n説明".into(),
+            priority: Priority::High,
+            checklist: vec![
+                ChecklistItemDraft {
+                    text: "完了".into(),
+                    checked: true,
+                },
+                ChecklistItemDraft {
+                    text: "未完了\n続き".into(),
+                    checked: false,
+                },
+            ],
+        }
+        .validate()
+        .unwrap();
+        let before = store
+            .create_task(
+                Column::InProgress,
+                &TaskDraft {
+                    title: "前".into(),
+                    ..TaskDraft::default()
+                }
+                .validate()
+                .unwrap(),
+            )
+            .unwrap();
+        let id = store.create_task(Column::InProgress, &original).unwrap();
+        let after = store
+            .create_task(
+                Column::InProgress,
+                &TaskDraft {
+                    title: "後".into(),
+                    ..TaskDraft::default()
+                }
+                .validate()
+                .unwrap(),
+            )
+            .unwrap();
+        *view = BoardView::new(Path::new("."), store.load().unwrap());
+        let none = KeyModifiers::NONE;
+        let ctrl = KeyModifiers::CONTROL;
+        press(view, store, KeyCode::Right, none);
+        press(view, store, KeyCode::Down, none);
+        press(view, store, KeyCode::Char('e'), none);
+        assert_eq!(view.form.as_ref().unwrap().title.lines(), ["編集対象"]);
+        assert_eq!(
+            view.form.as_ref().unwrap().description.lines(),
+            ["元の", "説明"]
+        );
+        // An unchanged edit needs no discard confirmation.
+        press(view, store, KeyCode::Esc, none);
+        assert!(view.form.is_none());
+        press(view, store, KeyCode::Char('e'), none);
+        press(view, store, KeyCode::Char('a'), ctrl);
+        view.handle_paste("更新", AREA);
+        press(view, store, KeyCode::Tab, none);
+        press(view, store, KeyCode::Char('a'), ctrl);
+        view.handle_paste("\n更新した説明\n", AREA);
+        press(view, store, KeyCode::Char('s'), ctrl);
+        assert!(view.form.is_none());
+        assert_eq!(view.states[1].selected(), Some(1));
+        let board = store.load().unwrap();
+        let tasks = board.column(Column::InProgress);
+        assert_eq!(
+            tasks.iter().map(Task::id).collect::<Vec<_>>(),
+            [before, id, after]
+        );
+        assert_eq!(
+            tasks[1].content().fields(),
+            &TaskDraft {
+                title: "更新".into(),
+                description: "\n更新した説明\n".into(),
+                ..original.into_draft()
+            }
+        );
+        for key in [KeyCode::Enter, KeyCode::Char('o')] {
+            press(view, store, key, none);
+            assert_eq!(
+                view.details.as_ref().unwrap().lines(),
+                ["", "更新した説明", ""]
+            );
+            press(view, store, KeyCode::Char('n'), none);
+            assert!(view.form.is_none());
+            press(view, store, KeyCode::Esc, none);
+        }
+    });
+}
+
+#[test]
+fn multiline_clipboard_paste_cannot_replace_a_single_line_title() {
+    with_view(|view, store| {
+        let none = KeyModifiers::NONE;
+        let ctrl = KeyModifiers::CONTROL;
+        press(view, store, KeyCode::Char('n'), none);
+        view.handle_paste("保持", AREA);
+        press(view, store, KeyCode::Tab, none);
+        view.handle_paste("一\r\n二\n", AREA);
+        press(view, store, KeyCode::Char('a'), ctrl);
+        press(view, store, KeyCode::Char('c'), ctrl);
+        assert_eq!(view.clipboard, "一\n二\n");
+        press(view, store, KeyCode::Tab, none);
+        press(view, store, KeyCode::Char('a'), ctrl);
+        let selection = view.form.as_ref().unwrap().title.selection_range();
+        press(view, store, KeyCode::Char('v'), ctrl);
+        assert_eq!(view.form.as_ref().unwrap().title.lines(), ["保持"]);
+        assert_eq!(
+            view.form.as_ref().unwrap().title.selection_range(),
+            selection
+        );
+        press(view, store, KeyCode::Char('z'), ctrl);
+        assert!(view.form.as_ref().unwrap().title.is_empty());
+        press(view, store, KeyCode::Char('y'), ctrl);
+        press(view, store, KeyCode::Char('s'), ctrl);
+        let board = store.load().unwrap();
+        let fields = board.column(Column::Todo)[0].content().fields();
+        assert_eq!(fields.title, "保持");
+        assert_eq!(fields.description, "一\n二\n");
+    });
+}
