@@ -36,6 +36,10 @@ const DELETE_FAILURE_GUIDANCE: &str = "DB操作を停止しました。削除済
      q / Ctrl-Cで終了し、同じプロジェクトで起動し直してください。\n\
      対象タスクの保存結果を確認してください。この画面は削除前の表示です。";
 
+const MOVE_FAILURE_GUIDANCE: &str = "DB操作を停止しました。移動済みの場合もあるため、そのまま再試行しないでください。\n\
+     この画面は移動前の表示です。\n\
+     q / Ctrl-Cで終了し、同じプロジェクトで起動し直して列・順番を確認してください。";
+
 pub(super) fn run(project: &Path, board: Board, store: &mut Store) -> io::Result<()> {
     let mut view = BoardView::new(project, board);
     let result = ratatui::try_init().and_then(|mut terminal| {
@@ -83,6 +87,7 @@ struct BoardView {
     form: Option<TaskForm>,
     details: Option<TextArea<'static>>,
     deletion: Option<TaskDeletion>,
+    movement: Option<TaskMovement>,
     db_operations_stopped: bool,
     clipboard: String,
 }
@@ -100,6 +105,33 @@ struct TaskDeletion {
     id: TaskId,
     description: TextArea<'static>,
     error: Option<TextArea<'static>>,
+}
+
+struct TaskMovement {
+    id: TaskId,
+    source_column: usize,
+    source_index: usize,
+    column: usize,
+    index: usize,
+    states: [ListState; 3],
+    error: Option<TextArea<'static>>,
+}
+
+impl TaskMovement {
+    fn column_len(&self, board: &Board, column: usize) -> usize {
+        board.column(COLUMNS[column].0).len() - usize::from(column == self.source_column)
+            + usize::from(column == self.column)
+    }
+
+    fn task_at<'a>(&self, board: &'a Board, column: usize, index: usize) -> &'a Task {
+        if column == self.column && index == self.index {
+            return &board.column(COLUMNS[self.source_column].0)[self.source_index];
+        }
+        // Project one removal and insertion over the confirmed snapshot.
+        let index = index - usize::from(column == self.column && index > self.index);
+        let index = index + usize::from(column == self.source_column && index >= self.source_index);
+        &board.column(COLUMNS[column].0)[index]
+    }
 }
 
 fn read_only_text(text: &str, heading: &'static str) -> TextArea<'static> {
@@ -249,7 +281,7 @@ impl BoardView {
         let lengths = COLUMNS.map(|(column, _)| board.column(column).len());
         Self {
             header: format!("project: {}", project.display()),
-            lists: Self::cards(&board),
+            lists: std::array::from_fn(|column| Self::cards(&board, column, None)),
             board,
             states: lengths
                 .map(|length| ListState::default().with_selected((length > 0).then_some(0))),
@@ -259,35 +291,48 @@ impl BoardView {
             form: None,
             details: None,
             deletion: None,
+            movement: None,
             db_operations_stopped: false,
             clipboard: String::new(),
         }
     }
 
-    fn cards(board: &Board) -> [List<'static>; 3] {
-        // Own card text so a committed snapshot can replace it without self-borrows.
-        COLUMNS.map(|(column, _)| {
-            let items = board.column(column).iter().map(|task| {
-                let fields = task.content().fields();
-                let priority = match fields.priority {
-                    Priority::High => "高",
-                    Priority::Medium => "中",
-                    Priority::Low => "低",
-                };
-                let checked = fields.checklist.iter().filter(|item| item.checked).count();
-                ListItem::new(vec![
-                    Line::from(fields.title.clone()),
-                    Line::from(format!(
-                        "優先度:{priority} チェック:{checked}/{}",
-                        fields.checklist.len()
-                    )),
-                ])
-            });
-            List::new(items)
-                .highlight_symbol("> ")
-                .highlight_spacing(HighlightSpacing::Always)
-                .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
-        })
+    fn cards(board: &Board, column: usize, movement: Option<&TaskMovement>) -> List<'static> {
+        // Cache owned card text; previews borrow tasks without copying task contents.
+        let length = movement.map_or_else(
+            || board.column(COLUMNS[column].0).len(),
+            |movement| movement.column_len(board, column),
+        );
+        let items = (0..length).map(|index| {
+            let task = movement.map_or_else(
+                || &board.column(COLUMNS[column].0)[index],
+                |movement| movement.task_at(board, column, index),
+            );
+            let fields = task.content().fields();
+            let priority = match fields.priority {
+                Priority::High => "高",
+                Priority::Medium => "中",
+                Priority::Low => "低",
+            };
+            let checked = fields.checklist.iter().filter(|item| item.checked).count();
+            ListItem::new(vec![
+                Line::from(fields.title.clone()),
+                Line::from(format!(
+                    "優先度:{priority} チェック:{checked}/{}",
+                    fields.checklist.len()
+                )),
+            ])
+        });
+        List::new(items)
+            .highlight_symbol(
+                if movement.is_some_and(|movement| movement.column == column) {
+                    "* "
+                } else {
+                    "> "
+                },
+            )
+            .highlight_spacing(HighlightSpacing::Always)
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
     }
 
     fn selected_task(&self) -> Option<&Task> {
@@ -333,6 +378,10 @@ impl BoardView {
             }
             return false;
         }
+        if self.movement.is_some() {
+            self.handle_movement_key(key.code, store);
+            return false;
+        }
         if self.help {
             if matches!(key.code, KeyCode::Esc | KeyCode::Char('?')) {
                 self.help = false;
@@ -361,6 +410,7 @@ impl BoardView {
                 }
             }
             KeyCode::Char('?') => self.help = true,
+            KeyCode::Char('m') if !self.db_operations_stopped => self.start_movement(),
             KeyCode::Char('n') if !self.db_operations_stopped => {
                 self.form = Some(TaskForm::new(None))
             }
@@ -392,6 +442,135 @@ impl BoardView {
             _ => {}
         }
         false
+    }
+
+    fn start_movement(&mut self) {
+        if let Some(task) = self.selected_task() {
+            self.movement = Some(TaskMovement {
+                id: task.id(),
+                source_column: self.column,
+                source_index: self.states[self.column].selected().unwrap(),
+                column: self.column,
+                index: self.states[self.column].selected().unwrap(),
+                states: self.states,
+                error: None,
+            });
+            self.lists[self.column] = Self::cards(&self.board, self.column, self.movement.as_ref());
+        }
+    }
+
+    fn handle_movement_key(&mut self, key: KeyCode, store: &mut Store) {
+        if self.db_operations_stopped {
+            return;
+        }
+        match key {
+            KeyCode::Enter | KeyCode::Char('m') => {
+                self.confirm_movement(store);
+                return;
+            }
+            KeyCode::Esc => {
+                self.restore_movement();
+                self.movement = None;
+                return;
+            }
+            _ => {}
+        }
+        let movement = self.movement.as_mut().expect("movement is open");
+        let previous = (movement.column, movement.index);
+        match key {
+            KeyCode::Up | KeyCode::Char('k') => {
+                movement.index = movement.index.saturating_sub(1);
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                movement.index =
+                    (movement.index + 1).min(movement.column_len(&self.board, movement.column) - 1);
+            }
+            KeyCode::Left | KeyCode::Char('h') | KeyCode::Right | KeyCode::Char('l') => {
+                let column = if matches!(key, KeyCode::Left | KeyCode::Char('h')) {
+                    movement.column.saturating_sub(1)
+                } else {
+                    (movement.column + 1).min(COLUMNS.len() - 1)
+                };
+                if column != movement.column {
+                    movement.index = movement.index.min(
+                        self.board.column(COLUMNS[column].0).len()
+                            - usize::from(column == movement.source_column),
+                    );
+                    movement.column = column;
+                }
+            }
+            _ => {}
+        }
+        if previous == (movement.column, movement.index) {
+            return;
+        }
+        // Only the old and new destination lists can change in this projection.
+        for column in 0..COLUMNS.len() {
+            if column == previous.0 || column == movement.column {
+                self.lengths[column] = movement.column_len(&self.board, column);
+                self.lists[column] = Self::cards(&self.board, column, Some(movement));
+                let selected = self.states[column].selected().unwrap_or(0);
+                self.states[column].select(
+                    self.lengths[column]
+                        .checked_sub(1)
+                        .map(|last| selected.min(last)),
+                );
+            }
+        }
+        self.column = movement.column;
+        self.states[self.column].select(Some(movement.index));
+    }
+
+    fn restore_movement(&mut self) {
+        let movement = self.movement.as_ref().expect("movement is open");
+        for (column, &(status, _)) in COLUMNS.iter().enumerate() {
+            if column == movement.source_column || column == movement.column {
+                self.lengths[column] = self.board.column(status).len();
+                self.lists[column] = Self::cards(&self.board, column, None);
+            }
+        }
+        self.column = movement.source_column;
+        self.states = movement.states;
+    }
+
+    fn confirm_movement(&mut self, store: &mut Store) {
+        let movement = self.movement.as_ref().expect("movement is open");
+        if (movement.column, movement.index) == (movement.source_column, movement.source_index) {
+            self.restore_movement();
+            self.movement = None;
+            return;
+        }
+        let column = movement.column;
+        let index = movement.index;
+        match store
+            .move_task(movement.id, COLUMNS[column].0, index)
+            .and_then(|()| store.load())
+        {
+            Ok(board) => {
+                self.lists = std::array::from_fn(|column| Self::cards(&board, column, None));
+                self.lengths = COLUMNS.map(|(column, _)| board.column(column).len());
+                self.board = board;
+                for column in 0..COLUMNS.len() {
+                    let selected = self.states[column].selected().unwrap_or(0);
+                    self.states[column].select(
+                        self.lengths[column]
+                            .checked_sub(1)
+                            .map(|last| selected.min(last)),
+                    );
+                }
+                self.column = column;
+                self.states[column].select(Some(index));
+                self.movement = None;
+            }
+            Err(error) => {
+                self.restore_movement();
+                self.movement.as_mut().unwrap().error = Some(read_only_text(
+                    &format!("{error}\n{MOVE_FAILURE_GUIDANCE}"),
+                    "移動エラー（読取専用）",
+                ));
+                self.db_operations_stopped = true;
+            }
+        }
     }
 
     fn cancel_form(&mut self) {
@@ -569,7 +748,7 @@ impl BoardView {
         .and_then(|()| store.load());
         match result {
             Ok(board) => {
-                self.lists = Self::cards(&board);
+                self.lists = std::array::from_fn(|column| Self::cards(&board, column, None));
                 self.lengths = COLUMNS.map(|(column, _)| board.column(column).len());
                 self.board = board;
                 if id.is_none() {
@@ -591,7 +770,7 @@ impl BoardView {
         match store.delete_task(id).and_then(|()| store.load()) {
             Ok(board) => {
                 let selected = self.states[self.column].selected().unwrap();
-                self.lists = Self::cards(&board);
+                self.lists = std::array::from_fn(|column| Self::cards(&board, column, None));
                 self.lengths = COLUMNS.map(|(column, _)| board.column(column).len());
                 self.board = board;
                 self.states[self.column].select(
@@ -626,6 +805,8 @@ impl BoardView {
             }
             let notice = if self.deletion.is_some() && self.db_operations_stopped {
                 "端末を80列×24行以上に広げるとエラー詳細を確認できます。\nDB操作を停止しました。この画面は削除前の表示です。\nq / Ctrl-Cで終了し、同じプロジェクトで起動し直して削除結果を確認してください。"
+            } else if self.movement.is_some() && self.db_operations_stopped {
+                "端末を80列×24行以上に広げるとエラー詳細を確認できます。\nDB操作を停止しました。この画面は移動前の表示です。\nq / Ctrl-Cで終了し、同じプロジェクトで起動し直して列・順番を確認してください。"
             } else if self.form.is_some() {
                 "端末を80列×24行以上に広げてください。\n入力は保持しています。Esc: 取消を要求／破棄確認から戻る\n未保存の変更を破棄するには、画面を広げて確認してください。"
             } else {
@@ -744,14 +925,15 @@ impl BoardView {
         if self.help {
             frame.render_widget(
                 Paragraph::new(
-                    "←/→ または h/l: 列を選択\n\
-                     ↑/↓ または k/j: タスクを選択（端で停止）\n\
+                    "←/→・h/l: 列を選択 / ↑/↓・k/j: タスクを選択（端で停止）\n\
                      二重枠の列が操作対象。その列だけ > と反転で選択タスクを示します。\n\
                      カード: タイトル・優先度・チェック完了数/総数\n\
-                     長いタイトルは列幅で省略表示します。\n\n\
+                     長いタイトルは列幅で省略表示します。\n\
                      n: 選択列の末尾にタスク作成 / e: 選択タスクを編集\n\
                      d: 選択タスクの削除確認（yで削除、n/Escで取消。取り消せません）\n\
                      Enter / o: 詳細（説明内は矢印/hjklで移動、Escで戻る）\n\
+                     m: 移動モード（矢印/hjklで仮配置、Enter/mで確定、Escで全取消）\n\
+                     移動中のq / Ctrl-Cは保存せず終了。通常時のJ/Kは並べ替えません。\n\
                      フォーム: Tabでタイトル・説明を切替 / Ctrl-Sで保存\n\
                      タイトルでEnterは保存せず、説明でEnterは改行します。\n\
                      Esc: 取消（変更時は破棄確認。yで破棄、n/Escで入力に戻る）\n\
@@ -761,23 +943,45 @@ impl BoardView {
                      Ctrl-Cは選択なしなら何もしません。フォーム中は終了しません。\n\
                      ?: helpを表示 / ?・Esc: helpから戻る\n\
                      q / Ctrl-C: フォーム外で終了（内部クリップボードは失われます）\n\
-                     タスクの検索・列移動・並べ替えは未対応です。\n\
+                     タスクの検索は未対応です。\n\
                      80列×24行未満では入力欄を隠し、通常操作を停止します。\n\
                      フォーム中のEscも未保存入力を即時破棄しません。確認には画面を広げてください。\n\
-                     DBエラー後は操作停止。フォームはEsc、削除確認はq / Ctrl-Cで終了。",
+                     DBエラー後は操作停止。フォームはEsc、削除確認・移動はq / Ctrl-Cで終了。",
                 )
                 .block(Block::bordered().title("操作help")),
                 area,
             );
             return;
         }
-        let [header, columns, footer] = Layout::vertical([
+        // Failure overlays must not shrink the restored board's viewport.
+        let [header, columns, mut footer] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Min(0),
-            Constraint::Length(1),
+            Constraint::Length(
+                if self
+                    .movement
+                    .as_ref()
+                    .is_some_and(|movement| movement.error.is_none())
+                {
+                    3
+                } else {
+                    1
+                },
+            ),
         ])
         .areas(area);
-        frame.render_widget(Paragraph::new(self.header.as_str()), header);
+        frame.render_widget(
+            Paragraph::new(if let Some(movement) = &self.movement {
+                if movement.error.is_some() {
+                    "移動失敗：DB操作停止・移動前の表示"
+                } else {
+                    "移動中・未確定（* が移動対象）"
+                }
+            } else {
+                self.header.as_str()
+            }),
+            header,
+        );
         let areas = Layout::horizontal([Constraint::Ratio(1, 3); 3]).split(columns);
         for (index, (_, name)) in COLUMNS.iter().enumerate() {
             let block = Block::bordered()
@@ -799,10 +1003,29 @@ impl BoardView {
                 frame.render_stateful_widget(&self.lists[index], inner, &mut inactive);
             }
         }
+        if let Some(error) = self
+            .movement
+            .as_ref()
+            .and_then(|movement| movement.error.as_ref())
+        {
+            // Overlay diagnostics and guidance after drawing at the normal size.
+            footer = Rect::new(area.x, area.bottom() - 3, area.width, 3);
+            let top = columns.y + columns.height / 2;
+            let diagnostic = Rect::new(columns.x, top, columns.width, footer.y - top);
+            frame.render_widget(ratatui::widgets::Clear, diagnostic);
+            frame.render_widget(error, diagnostic);
+            frame.render_widget(ratatui::widgets::Clear, footer);
+        }
         frame.render_widget(
-            Paragraph::new(
-                "矢印/hjkl: 選択  n: 作成  e: 編集  d: 削除  Enter/o: 詳細  ?: help  q: 終了",
-            ),
+            Paragraph::new(if let Some(movement) = &self.movement {
+                if movement.error.is_some() {
+                    "移動済みの場合があります。この画面は移動前の表示です。\nq / Ctrl-C: 終了。同じプロジェクトで再起動し、列・順番を確認してください。"
+                } else {
+                    "矢印/hjkl: 移動  Enter/m: 確定  Esc: 全取消\nq / Ctrl-C: 保存せず終了"
+                }
+            } else {
+                "hjkl/矢印:選択 n:作成 e:編集 d:削除 m:移動 Enter/o:詳細 ?:help q:終了"
+            }),
             footer,
         );
     }
