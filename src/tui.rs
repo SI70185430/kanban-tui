@@ -98,7 +98,27 @@ struct TaskForm {
 
 struct TaskDeletion {
     id: TaskId,
-    error: Option<String>,
+    description: TextArea<'static>,
+    error: Option<TextArea<'static>>,
+}
+
+fn read_only_text(text: &str, heading: &'static str) -> TextArea<'static> {
+    let mut viewer = TextArea::new(text.split('\n').map(String::from).collect());
+    viewer.set_block(Block::bordered().title(heading));
+    viewer.set_cursor_line_style(Style::default());
+    viewer
+}
+
+fn move_read_only_cursor(viewer: &mut TextArea<'_>, key: KeyCode) {
+    match key {
+        KeyCode::Up | KeyCode::Char('k') => viewer.move_cursor(CursorMove::Up),
+        KeyCode::Down | KeyCode::Char('j') => viewer.move_cursor(CursorMove::Down),
+        KeyCode::Left | KeyCode::Char('h') => viewer.move_cursor(CursorMove::Back),
+        KeyCode::Right | KeyCode::Char('l') => viewer.move_cursor(CursorMove::Forward),
+        KeyCode::Home => viewer.move_cursor(CursorMove::Head),
+        KeyCode::End => viewer.move_cursor(CursorMove::End),
+        _ => {}
+    }
 }
 
 impl TaskForm {
@@ -300,7 +320,15 @@ impl BoardView {
                 match key.code {
                     KeyCode::Char('y') => self.confirm_deletion(store),
                     KeyCode::Char('n') | KeyCode::Esc => self.deletion = None,
-                    _ => {}
+                    _ => {
+                        let deletion = self.deletion.as_mut().unwrap();
+                        move_read_only_cursor(&mut deletion.description, key.code);
+                    }
+                }
+            } else {
+                let deletion = self.deletion.as_mut().unwrap();
+                if let Some(error) = &mut deletion.error {
+                    move_read_only_cursor(error, key.code);
                 }
             }
             return false;
@@ -314,13 +342,7 @@ impl BoardView {
         if let Some(details) = &mut self.details {
             match key.code {
                 KeyCode::Esc => self.details = None,
-                KeyCode::Up | KeyCode::Char('k') => details.move_cursor(CursorMove::Up),
-                KeyCode::Down | KeyCode::Char('j') => details.move_cursor(CursorMove::Down),
-                KeyCode::Left | KeyCode::Char('h') => details.move_cursor(CursorMove::Back),
-                KeyCode::Right | KeyCode::Char('l') => details.move_cursor(CursorMove::Forward),
-                KeyCode::Home => details.move_cursor(CursorMove::Head),
-                KeyCode::End => details.move_cursor(CursorMove::End),
-                _ => {}
+                _ => move_read_only_cursor(details, key.code),
             }
             return false;
         }
@@ -351,23 +373,20 @@ impl BoardView {
                 if let Some(task) = self.selected_task() {
                     self.deletion = Some(TaskDeletion {
                         id: task.id(),
+                        description: read_only_text(
+                            &task.content().fields().description,
+                            "説明（読取専用）",
+                        ),
                         error: None,
                     });
                 }
             }
             KeyCode::Enter | KeyCode::Char('o') => {
                 if let Some(task) = self.selected_task() {
-                    let mut details = TextArea::new(
-                        task.content()
-                            .fields()
-                            .description
-                            .split('\n')
-                            .map(String::from)
-                            .collect(),
-                    );
-                    details.set_block(Block::bordered().title("説明（読取専用）"));
-                    details.set_cursor_line_style(Style::default());
-                    self.details = Some(details);
+                    self.details = Some(read_only_text(
+                        &task.content().fields().description,
+                        "説明（読取専用）",
+                    ));
                 }
             }
             _ => {}
@@ -583,8 +602,10 @@ impl BoardView {
                 self.deletion = None;
             }
             Err(error) => {
-                self.deletion.as_mut().unwrap().error =
-                    Some(format!("{error}\n{DELETE_FAILURE_GUIDANCE}"));
+                self.deletion.as_mut().unwrap().error = Some(read_only_text(
+                    &format!("{error}\n{DELETE_FAILURE_GUIDANCE}"),
+                    "エラー詳細（読取専用）",
+                ));
                 self.db_operations_stopped = true;
             }
         }
@@ -649,11 +670,20 @@ impl BoardView {
             return;
         }
         if let Some(deletion) = &self.deletion {
-            let [title, warning, message, footer] = Layout::vertical([
+            let [warning, title, description, error_area, footer] = Layout::vertical([
+                Constraint::Length(2),
                 Constraint::Length(3),
-                Constraint::Length(2),
-                Constraint::Min(0),
-                Constraint::Length(2),
+                if deletion.error.is_some() {
+                    Constraint::Length(4)
+                } else {
+                    Constraint::Min(0)
+                },
+                if deletion.error.is_some() {
+                    Constraint::Min(0)
+                } else {
+                    Constraint::Length(0)
+                },
+                Constraint::Length(3),
             ])
             .areas(area);
             let target = self
@@ -663,23 +693,23 @@ impl BoardView {
                 .find(|task| task.id() == deletion.id)
                 .expect("deletion target remains in the confirmed snapshot");
             frame.render_widget(
+                Paragraph::new("このタスクとチェックリストを削除します。削除は取り消せません。"),
+                warning,
+            );
+            frame.render_widget(
                 Paragraph::new(target.content().fields().title.as_str())
                     .block(Block::bordered().title("タスク削除確認")),
                 title,
             );
-            frame.render_widget(
-                Paragraph::new("このタスクを削除しますか？ 削除は取り消せません。"),
-                warning,
-            );
-            frame.render_widget(
-                Paragraph::new(deletion.error.as_deref().unwrap_or("")).wrap(Wrap { trim: false }),
-                message,
-            );
+            frame.render_widget(&deletion.description, description);
+            if let Some(error) = &deletion.error {
+                frame.render_widget(error, error_area);
+            }
             frame.render_widget(
                 Paragraph::new(if self.db_operations_stopped {
-                    "q / Ctrl-C: 終了（再起動後に削除結果を確認してください）"
+                    "矢印/hjkl Home/End: エラー詳細を移動\nq / Ctrl-C: 終了（再起動後に削除結果を確認してください）"
                 } else {
-                    "y: 削除 / n・Esc: 取消\nq / Ctrl-C: 削除せず終了"
+                    "矢印/hjkl Home/End: 説明を移動\ny: 削除 / n・Esc: 取消\nq / Ctrl-C: 削除せず終了"
                 }),
                 footer,
             );
