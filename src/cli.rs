@@ -65,7 +65,7 @@ pub(super) fn run(project: Option<PathBuf>) -> Result<()> {
         return Err("TUIの起動にはstdin・stdoutともに通常の端末が必要です".into());
     }
     // Keep the Store (and its board-use lock) alive until the TUI exits.
-    crate::tui::run(&project, &board, &mut store)?;
+    crate::tui::run(&project, board, &mut store)?;
     drop(store);
     Ok(())
 }
