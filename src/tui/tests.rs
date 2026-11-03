@@ -977,6 +977,46 @@ fn failed_deletion_stops_retries_and_preserves_the_confirmed_snapshot() {
     assert!(view.db_operations_stopped);
     assert!(view.deletion.as_ref().unwrap().error.is_some());
     assert_eq!(view.selected_task().map(Task::id), Some(id));
+    let description_cursor = view.deletion.as_ref().unwrap().description.cursor();
+    let error_cursor = view
+        .deletion
+        .as_ref()
+        .unwrap()
+        .error
+        .as_ref()
+        .unwrap()
+        .cursor();
+    assert!(!view.handle_key(
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        SMALL,
+        &mut store,
+    ));
+    assert_eq!(
+        view.deletion
+            .as_ref()
+            .unwrap()
+            .error
+            .as_ref()
+            .unwrap()
+            .cursor(),
+        error_cursor
+    );
+    press(&mut view, &mut store, KeyCode::Down, KeyModifiers::NONE);
+    assert_eq!(
+        view.deletion
+            .as_ref()
+            .unwrap()
+            .error
+            .as_ref()
+            .unwrap()
+            .cursor()
+            .0,
+        error_cursor.0 + 1
+    );
+    assert_eq!(
+        view.deletion.as_ref().unwrap().description.cursor(),
+        description_cursor
+    );
     blocker.execute_batch("ROLLBACK").unwrap();
     for code in [
         KeyCode::Char('y'),
@@ -1090,4 +1130,70 @@ fn reload_failure_after_committed_deletion_never_reports_success_or_retries() {
     );
     drop(reopened);
     fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
+fn deletion_description_scrolls_without_editing_or_changing_the_target() {
+    with_view(|view, store| {
+        let description = (0..60)
+            .map(|line| format!("line-{line:02}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let id = store
+            .create_task(
+                Column::Todo,
+                &TaskDraft {
+                    title: "対象".into(),
+                    description: description.clone(),
+                    ..TaskDraft::default()
+                }
+                .validate()
+                .unwrap(),
+            )
+            .unwrap();
+        *view = BoardView::new(Path::new("."), store.load().unwrap());
+        let none = KeyModifiers::NONE;
+        press(view, store, KeyCode::Char('d'), none);
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| view.draw(frame)).unwrap();
+        for _ in 0..59 {
+            press(view, store, KeyCode::Char('j'), none);
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+        }
+        let deletion = view.deletion.as_ref().unwrap();
+        assert_eq!(deletion.id, id);
+        assert_eq!(deletion.description.cursor().0, 59);
+        let buffer = terminal.backend().buffer();
+        let visible = (0..24)
+            .map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(visible.contains("line-59"));
+        assert!(!visible.contains("line-00"));
+        view.handle_paste("変更不可", AREA);
+        for code in [
+            KeyCode::Char('x'),
+            KeyCode::Delete,
+            KeyCode::Backspace,
+            KeyCode::Enter,
+        ] {
+            press(view, store, code, none);
+        }
+        assert_eq!(
+            view.deletion
+                .as_ref()
+                .unwrap()
+                .description
+                .lines()
+                .join("\n"),
+            description
+        );
+        assert_eq!(view.selected_task().map(Task::id), Some(id));
+        press(view, store, KeyCode::Esc, none);
+        let board = store.load().unwrap();
+        assert_eq!(
+            board.column(Column::Todo)[0].content().fields().description,
+            description
+        );
+    });
 }
