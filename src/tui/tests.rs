@@ -796,3 +796,298 @@ fn multiline_clipboard_paste_cannot_replace_a_single_line_title() {
         assert_eq!(fields.description, "一\n二\n");
     });
 }
+
+#[test]
+fn deletion_cancellation_preserves_tasks_and_confirmation_deletes_only_its_target() {
+    with_view(|view, store| {
+        let none = KeyModifiers::NONE;
+        let ids: Vec<_> = ["前", "対象", "後"]
+            .into_iter()
+            .map(|title| {
+                store
+                    .create_task(
+                        Column::Todo,
+                        &TaskDraft {
+                            title: title.into(),
+                            ..TaskDraft::default()
+                        }
+                        .validate()
+                        .unwrap(),
+                    )
+                    .unwrap()
+            })
+            .collect();
+        let other = store
+            .create_task(
+                Column::Done,
+                &TaskDraft {
+                    title: "別の列".into(),
+                    ..TaskDraft::default()
+                }
+                .validate()
+                .unwrap(),
+            )
+            .unwrap();
+        *view = BoardView::new(Path::new("."), store.load().unwrap());
+        press(view, store, KeyCode::Down, none);
+        for cancel in [KeyCode::Char('n'), KeyCode::Esc] {
+            press(view, store, KeyCode::Char('d'), none);
+            for code in [
+                KeyCode::Down,
+                KeyCode::Right,
+                KeyCode::Char('e'),
+                KeyCode::Char('o'),
+                KeyCode::Char('?'),
+                KeyCode::Char('d'),
+                KeyCode::Enter,
+            ] {
+                press(view, store, code, none);
+            }
+            view.handle_paste("ignored", AREA);
+            assert_eq!(view.deletion.as_ref().unwrap().id, ids[1]);
+            assert_eq!(view.selected_task().map(Task::id), Some(ids[1]));
+            press(view, store, cancel, none);
+            assert!(view.deletion.is_none());
+            assert_eq!(
+                store
+                    .load()
+                    .unwrap()
+                    .column(Column::Todo)
+                    .iter()
+                    .map(Task::id)
+                    .collect::<Vec<_>>(),
+                ids
+            );
+        }
+        for (removed, next, remaining) in [
+            (ids[1], Some(ids[2]), vec![ids[0], ids[2]]),
+            (ids[2], Some(ids[0]), vec![ids[0]]),
+            (ids[0], None, vec![]),
+        ] {
+            press(view, store, KeyCode::Char('d'), none);
+            assert_eq!(view.deletion.as_ref().unwrap().id, removed);
+            press(view, store, KeyCode::Char('y'), none);
+            assert!(view.deletion.is_none());
+            assert_eq!(view.selected_task().map(Task::id), next);
+            let saved = store.load().unwrap();
+            assert_eq!(
+                saved
+                    .column(Column::Todo)
+                    .iter()
+                    .map(Task::id)
+                    .collect::<Vec<_>>(),
+                remaining
+            );
+            assert_eq!(saved.column(Column::Done)[0].id(), other);
+        }
+        press(view, store, KeyCode::Char('d'), none);
+        assert!(view.deletion.is_none());
+    });
+}
+
+#[test]
+fn undersized_deletion_retains_target_and_global_exit_never_confirms() {
+    with_view(|view, store| {
+        let none = KeyModifiers::NONE;
+        let id = store
+            .create_task(
+                Column::Todo,
+                &TaskDraft {
+                    title: "保持".into(),
+                    ..TaskDraft::default()
+                }
+                .validate()
+                .unwrap(),
+            )
+            .unwrap();
+        *view = BoardView::new(Path::new("."), store.load().unwrap());
+        press(view, store, KeyCode::Char('d'), none);
+        for area in [SMALL, Rect::new(0, 0, 80, 23)] {
+            for code in [
+                KeyCode::Char('y'),
+                KeyCode::Char('n'),
+                KeyCode::Esc,
+                KeyCode::Down,
+            ] {
+                assert!(!view.handle_key(KeyEvent::new(code, none), area, store));
+            }
+            assert_eq!(view.deletion.as_ref().unwrap().id, id);
+        }
+        for area in [AREA, SMALL] {
+            assert!(view.handle_key(KeyEvent::new(KeyCode::Char('q'), none), area, store));
+            assert!(view.handle_key(
+                KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                area,
+                store
+            ));
+            assert_eq!(store.load().unwrap().column(Column::Todo)[0].id(), id);
+        }
+        assert!(!view.handle_key(
+            KeyEvent {
+                kind: KeyEventKind::Release,
+                ..KeyEvent::new(KeyCode::Char('y'), none)
+            },
+            AREA,
+            store
+        ));
+        assert_eq!(store.load().unwrap().column(Column::Todo)[0].id(), id);
+        press(view, store, KeyCode::Char('n'), none);
+        assert!(view.deletion.is_none());
+    });
+}
+
+#[test]
+fn failed_deletion_stops_retries_and_preserves_the_confirmed_snapshot() {
+    let project = std::env::temp_dir().join(format!(
+        "kanban-failed-delete-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&project).unwrap();
+    let mut store = Store::create(&project).unwrap();
+    let id = store
+        .create_task(
+            Column::Todo,
+            &TaskDraft {
+                title: "削除失敗".into(),
+                ..TaskDraft::default()
+            }
+            .validate()
+            .unwrap(),
+        )
+        .unwrap();
+    let mut view = BoardView::new(&project, store.load().unwrap());
+    let blocker = rusqlite::Connection::open(project.join(".kanban-tui/board.sqlite3")).unwrap();
+    blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+    press(
+        &mut view,
+        &mut store,
+        KeyCode::Char('d'),
+        KeyModifiers::NONE,
+    );
+    press(
+        &mut view,
+        &mut store,
+        KeyCode::Char('y'),
+        KeyModifiers::NONE,
+    );
+    assert!(view.db_operations_stopped);
+    assert!(view.deletion.as_ref().unwrap().error.is_some());
+    assert_eq!(view.selected_task().map(Task::id), Some(id));
+    blocker.execute_batch("ROLLBACK").unwrap();
+    for code in [
+        KeyCode::Char('y'),
+        KeyCode::Char('n'),
+        KeyCode::Esc,
+        KeyCode::Char('e'),
+        KeyCode::Down,
+    ] {
+        press(&mut view, &mut store, code, KeyModifiers::NONE);
+    }
+    assert_eq!(view.deletion.as_ref().unwrap().id, id);
+    assert!(view.form.is_none());
+    assert!(view.handle_key(
+        KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE),
+        SMALL,
+        &mut store
+    ));
+    let saved: (i64, String) = blocker
+        .query_row("SELECT id,title FROM tasks", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(saved, (id.get(), "削除失敗".into()));
+    drop(blocker);
+    drop(store);
+    let mut reopened = Store::open(&project).unwrap();
+    assert_eq!(reopened.load().unwrap().column(Column::Todo)[0].id(), id);
+    drop(reopened);
+    fs::remove_dir_all(project).unwrap();
+}
+
+#[test]
+fn reload_failure_after_committed_deletion_never_reports_success_or_retries() {
+    let project = std::env::temp_dir().join(format!(
+        "kanban-delete-reload-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&project).unwrap();
+    let mut store = Store::create(&project).unwrap();
+    let ids: Vec<_> = ["削除対象", "残るタスク"]
+        .into_iter()
+        .map(|title| {
+            store
+                .create_task(
+                    Column::Todo,
+                    &TaskDraft {
+                        title: title.into(),
+                        ..TaskDraft::default()
+                    }
+                    .validate()
+                    .unwrap(),
+                )
+                .unwrap()
+        })
+        .collect();
+    let mut view = BoardView::new(&project, store.load().unwrap());
+    let fault = rusqlite::Connection::open(project.join(".kanban-tui/board.sqlite3")).unwrap();
+    // Make DELETE leave SQL-valid but model-invalid data for the subsequent load.
+    fault.execute_batch("CREATE TRIGGER fail_delete_reload AFTER DELETE ON tasks BEGIN UPDATE tasks SET title=' '; END;").unwrap();
+    press(
+        &mut view,
+        &mut store,
+        KeyCode::Char('d'),
+        KeyModifiers::NONE,
+    );
+    press(
+        &mut view,
+        &mut store,
+        KeyCode::Char('y'),
+        KeyModifiers::NONE,
+    );
+    assert!(view.db_operations_stopped);
+    assert!(view.deletion.as_ref().unwrap().error.is_some());
+    assert_eq!(
+        view.board
+            .column(Column::Todo)
+            .iter()
+            .map(Task::id)
+            .collect::<Vec<_>>(),
+        ids
+    );
+    let actual: Vec<i64> = fault
+        .prepare("SELECT id FROM tasks")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(actual, [ids[1].get()]);
+    fault
+        .execute_batch("DROP TRIGGER fail_delete_reload; UPDATE tasks SET title='残るタスク';")
+        .unwrap();
+    press(
+        &mut view,
+        &mut store,
+        KeyCode::Char('y'),
+        KeyModifiers::NONE,
+    );
+    assert_eq!(view.deletion.as_ref().unwrap().id, ids[0]);
+    assert_eq!(view.selected_task().map(Task::id), Some(ids[0]));
+    drop(fault);
+    drop(store);
+    let mut reopened = Store::open(&project).unwrap();
+    assert_eq!(
+        reopened.load().unwrap().column(Column::Todo)[0].id(),
+        ids[1]
+    );
+    drop(reopened);
+    fs::remove_dir_all(project).unwrap();
+}
