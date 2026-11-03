@@ -32,6 +32,10 @@ const SAVE_FAILURE_GUIDANCE: &str = "DB操作を停止しました。保存済�
      2. Escで終了し、同じプロジェクトで起動し直してください。\n\
      3. 対象タスクの保存結果を確認してから、必要な変更だけ入力してください。";
 
+const DELETE_FAILURE_GUIDANCE: &str = "DB操作を停止しました。削除済みの場合もあるため、そのまま再試行しないでください。\n\
+     q / Ctrl-Cで終了し、同じプロジェクトで起動し直してください。\n\
+     対象タスクの保存結果を確認してください。この画面は削除前の表示です。";
+
 pub(super) fn run(project: &Path, board: Board, store: &mut Store) -> io::Result<()> {
     let mut view = BoardView::new(project, board);
     let result = ratatui::try_init().and_then(|mut terminal| {
@@ -78,6 +82,7 @@ struct BoardView {
     help: bool,
     form: Option<TaskForm>,
     details: Option<TextArea<'static>>,
+    deletion: Option<TaskDeletion>,
     db_operations_stopped: bool,
     clipboard: String,
 }
@@ -88,6 +93,11 @@ struct TaskForm {
     description: TextArea<'static>,
     description_focused: bool,
     discard_confirmation: bool,
+    error: Option<String>,
+}
+
+struct TaskDeletion {
+    id: TaskId,
     error: Option<String>,
 }
 
@@ -228,6 +238,7 @@ impl BoardView {
             help: false,
             form: None,
             details: None,
+            deletion: None,
             db_operations_stopped: false,
             clipboard: String::new(),
         }
@@ -284,6 +295,16 @@ impl BoardView {
         if area.width < 80 || area.height < 24 {
             return false;
         }
+        if self.deletion.is_some() {
+            if !self.db_operations_stopped {
+                match key.code {
+                    KeyCode::Char('y') => self.confirm_deletion(store),
+                    KeyCode::Char('n') | KeyCode::Esc => self.deletion = None,
+                    _ => {}
+                }
+            }
+            return false;
+        }
         if self.help {
             if matches!(key.code, KeyCode::Esc | KeyCode::Char('?')) {
                 self.help = false;
@@ -324,6 +345,14 @@ impl BoardView {
             KeyCode::Char('e') if !self.db_operations_stopped => {
                 if let Some(task) = self.selected_task() {
                     self.form = Some(TaskForm::new(Some(task)));
+                }
+            }
+            KeyCode::Char('d') if !self.db_operations_stopped => {
+                if let Some(task) = self.selected_task() {
+                    self.deletion = Some(TaskDeletion {
+                        id: task.id(),
+                        error: None,
+                    });
                 }
             }
             KeyCode::Enter | KeyCode::Char('o') => {
@@ -537,6 +566,30 @@ impl BoardView {
         }
     }
 
+    fn confirm_deletion(&mut self, store: &mut Store) {
+        let id = self.deletion.as_ref().expect("deletion is open").id;
+        // A successful commit alone cannot establish the new display snapshot.
+        match store.delete_task(id).and_then(|()| store.load()) {
+            Ok(board) => {
+                let selected = self.states[self.column].selected().unwrap();
+                self.lists = Self::cards(&board);
+                self.lengths = COLUMNS.map(|(column, _)| board.column(column).len());
+                self.board = board;
+                self.states[self.column].select(
+                    self.lengths[self.column]
+                        .checked_sub(1)
+                        .map(|last| selected.min(last)),
+                );
+                self.deletion = None;
+            }
+            Err(error) => {
+                self.deletion.as_mut().unwrap().error =
+                    Some(format!("{error}\n{DELETE_FAILURE_GUIDANCE}"));
+                self.db_operations_stopped = true;
+            }
+        }
+    }
+
     fn draw(&mut self, frame: &mut Frame<'_>) {
         let area = frame.area();
         if area.width < 80 || area.height < 24 {
@@ -550,7 +603,9 @@ impl BoardView {
                 );
                 return;
             }
-            let notice = if self.form.is_some() {
+            let notice = if self.deletion.is_some() && self.db_operations_stopped {
+                "端末を80列×24行以上に広げるとエラー詳細を確認できます。\nDB操作を停止しました。この画面は削除前の表示です。\nq / Ctrl-Cで終了し、同じプロジェクトで起動し直して削除結果を確認してください。"
+            } else if self.form.is_some() {
                 "端末を80列×24行以上に広げてください。\n入力は保持しています。Esc: 取消を要求／破棄確認から戻る\n未保存の変更を破棄するには、画面を広げて確認してください。"
             } else {
                 "端末を80列×24行以上に広げてください。\nq / Ctrl-C: 終了（内部クリップボードは失われます）"
@@ -593,6 +648,43 @@ impl BoardView {
             }), footer);
             return;
         }
+        if let Some(deletion) = &self.deletion {
+            let [title, warning, message, footer] = Layout::vertical([
+                Constraint::Length(3),
+                Constraint::Length(2),
+                Constraint::Min(0),
+                Constraint::Length(2),
+            ])
+            .areas(area);
+            let target = self
+                .board
+                .column(COLUMNS[self.column].0)
+                .iter()
+                .find(|task| task.id() == deletion.id)
+                .expect("deletion target remains in the confirmed snapshot");
+            frame.render_widget(
+                Paragraph::new(target.content().fields().title.as_str())
+                    .block(Block::bordered().title("タスク削除確認")),
+                title,
+            );
+            frame.render_widget(
+                Paragraph::new("このタスクを削除しますか？ 削除は取り消せません。"),
+                warning,
+            );
+            frame.render_widget(
+                Paragraph::new(deletion.error.as_deref().unwrap_or("")).wrap(Wrap { trim: false }),
+                message,
+            );
+            frame.render_widget(
+                Paragraph::new(if self.db_operations_stopped {
+                    "q / Ctrl-C: 終了（再起動後に削除結果を確認してください）"
+                } else {
+                    "y: 削除 / n・Esc: 取消\nq / Ctrl-C: 削除せず終了"
+                }),
+                footer,
+            );
+            return;
+        }
         if let Some(details) = &self.details {
             let [title, description, footer] = Layout::vertical([
                 Constraint::Length(3),
@@ -628,6 +720,7 @@ impl BoardView {
                      カード: タイトル・優先度・チェック完了数/総数\n\
                      長いタイトルは列幅で省略表示します。\n\n\
                      n: 選択列の末尾にタスク作成 / e: 選択タスクを編集\n\
+                     d: 選択タスクの削除確認（yで削除、n/Escで取消。取り消せません）\n\
                      Enter / o: 詳細（説明内は矢印/hjklで移動、Escで戻る）\n\
                      フォーム: Tabでタイトル・説明を切替 / Ctrl-Sで保存\n\
                      タイトルでEnterは保存せず、説明でEnterは改行します。\n\
@@ -638,10 +731,10 @@ impl BoardView {
                      Ctrl-Cは選択なしなら何もしません。フォーム中は終了しません。\n\
                      ?: helpを表示 / ?・Esc: helpから戻る\n\
                      q / Ctrl-C: フォーム外で終了（内部クリップボードは失われます）\n\
-                     タスクの削除・検索は未対応です。\n\
+                     タスクの検索・列移動・並べ替えは未対応です。\n\
                      80列×24行未満では入力欄を隠し、通常操作を停止します。\n\
                      フォーム中のEscも未保存入力を即時破棄しません。確認には画面を広げてください。\n\
-                     DBエラー後は読み取り専用。Escで終了すると入力も失われます。",
+                     DBエラー後は操作停止。フォームはEsc、削除確認はq / Ctrl-Cで終了。",
                 )
                 .block(Block::bordered().title("操作help")),
                 area,
@@ -677,7 +770,9 @@ impl BoardView {
             }
         }
         frame.render_widget(
-            Paragraph::new("矢印/hjkl: 選択  n: 作成  e: 編集  Enter/o: 詳細  ?: help  q: 終了"),
+            Paragraph::new(
+                "矢印/hjkl: 選択  n: 作成  e: 編集  d: 削除  Enter/o: 詳細  ?: help  q: 終了",
+            ),
             footer,
         );
     }
