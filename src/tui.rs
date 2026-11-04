@@ -96,9 +96,17 @@ struct TaskForm {
     id: Option<TaskId>,
     title: TextArea<'static>,
     description: TextArea<'static>,
-    description_focused: bool,
+    priority: Priority,
+    focus: FormField,
     discard_confirmation: bool,
     error: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FormField {
+    Title,
+    Description,
+    Priority,
 }
 
 struct TaskDeletion {
@@ -171,7 +179,8 @@ impl TaskForm {
             id: task.map(Task::id),
             title,
             description,
-            description_focused: false,
+            priority: fields.map_or(Priority::default(), |fields| fields.priority),
+            focus: FormField::Title,
             discard_confirmation: false,
             error: None,
         };
@@ -179,20 +188,29 @@ impl TaskForm {
         form
     }
 
-    fn editor(&self) -> &TextArea<'static> {
-        if self.description_focused {
-            &self.description
-        } else {
-            &self.title
+    fn editor(&self) -> Option<&TextArea<'static>> {
+        match self.focus {
+            FormField::Title => Some(&self.title),
+            FormField::Description => Some(&self.description),
+            FormField::Priority => None,
         }
     }
 
-    fn editor_mut(&mut self) -> &mut TextArea<'static> {
-        if self.description_focused {
-            &mut self.description
-        } else {
-            &mut self.title
+    fn editor_mut(&mut self) -> Option<&mut TextArea<'static>> {
+        match self.focus {
+            FormField::Title => Some(&mut self.title),
+            FormField::Description => Some(&mut self.description),
+            FormField::Priority => None,
         }
+    }
+
+    fn cycle_focus(&mut self, backwards: bool) {
+        self.focus = match (self.focus, backwards) {
+            (FormField::Title, false) | (FormField::Priority, true) => FormField::Description,
+            (FormField::Description, false) | (FormField::Title, true) => FormField::Priority,
+            (FormField::Priority, false) | (FormField::Description, true) => FormField::Title,
+        };
+        self.update_focus();
     }
 
     fn update_focus(&mut self) {
@@ -200,12 +218,12 @@ impl TaskForm {
             (
                 &mut self.title,
                 "タイトル（単一行）",
-                !self.description_focused,
+                self.focus == FormField::Title,
             ),
             (
                 &mut self.description,
                 "説明（複数行）",
-                self.description_focused,
+                self.focus == FormField::Description,
             ),
         ] {
             editor.set_block(Block::bordered().title(label).border_type(if active {
@@ -231,10 +249,12 @@ impl TaskForm {
                 .ne(original
                     .map_or("", |fields| fields.description.as_str())
                     .split('\n'))
+            || self.priority != original.map_or(Priority::default(), |fields| fields.priority)
     }
 
     fn selected_text(&self) -> Option<String> {
-        let ((start_row, start_col), (end_row, end_col)) = self.editor().selection_range()?;
+        let editor = self.editor()?;
+        let ((start_row, start_col), (end_row, end_col)) = editor.selection_range()?;
         if (start_row, start_col) == (end_row, end_col) {
             return None;
         }
@@ -245,18 +265,15 @@ impl TaskForm {
             }
             let start = if row == start_row { start_col } else { 0 };
             let end = if row == end_row { end_col } else { usize::MAX };
-            selected.extend(
-                self.editor().lines()[row]
-                    .chars()
-                    .skip(start)
-                    .take(end - start),
-            );
+            selected.extend(editor.lines()[row].chars().skip(start).take(end - start));
         }
         Some(selected)
     }
 
     fn move_cursor(&mut self, movement: CursorMove, selecting: bool) {
-        let editor = self.editor_mut();
+        let Some(editor) = self.editor_mut() else {
+            return;
+        };
         if selecting {
             if !editor.is_selecting() {
                 editor.start_selection();
@@ -268,9 +285,12 @@ impl TaskForm {
     }
 
     fn insert_text(&mut self, text: &str) {
-        if !self.description_focused && (text.contains('\r') || text.contains('\n')) {
+        if self.focus == FormField::Priority {
+            return;
+        }
+        if self.focus == FormField::Title && (text.contains('\r') || text.contains('\n')) {
             self.error = Some("改行を含む貼り付けは受け付けません。タイトルは単一行です。".into());
-        } else if !text.is_empty() && self.editor_mut().insert_str(text) {
+        } else if !text.is_empty() && self.editor_mut().unwrap().insert_str(text) {
             self.error = None;
         }
     }
@@ -612,6 +632,28 @@ impl BoardView {
             }
             return false;
         }
+        if (key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT)
+            && matches!(key.code, KeyCode::Tab | KeyCode::BackTab)
+        {
+            form.cycle_focus(key.code == KeyCode::BackTab || key.modifiers == KeyModifiers::SHIFT);
+            return false;
+        }
+        if form.focus == FormField::Priority {
+            if !self.db_operations_stopped {
+                if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('s') {
+                    self.save_form(store);
+                } else if key.modifiers.is_empty() {
+                    form.priority = match (form.priority, key.code) {
+                        (Priority::Low, KeyCode::Left | KeyCode::Char('h'))
+                        | (Priority::High, KeyCode::Right | KeyCode::Char('l')) => Priority::Medium,
+                        (Priority::Medium, KeyCode::Left | KeyCode::Char('h')) => Priority::High,
+                        (Priority::Medium, KeyCode::Right | KeyCode::Char('l')) => Priority::Low,
+                        (priority, _) => priority,
+                    };
+                }
+            }
+            return false;
+        }
         if key.modifiers == KeyModifiers::CONTROL {
             match key.code {
                 KeyCode::Char('c') => {
@@ -622,7 +664,7 @@ impl BoardView {
                 }
                 KeyCode::Char('a') => {
                     // Avoid the native u16 Jump limit, including multi-line selections.
-                    let editor = form.editor_mut();
+                    let editor = form.editor_mut().unwrap();
                     editor.cancel_selection();
                     editor.move_cursor(CursorMove::Top);
                     editor.move_cursor(CursorMove::Head);
@@ -634,11 +676,6 @@ impl BoardView {
                 _ => {}
             }
         } else if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT {
-            if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-                form.description_focused = !form.description_focused;
-                form.update_focus();
-                return false;
-            }
             let movement = match key.code {
                 KeyCode::Left => Some(CursorMove::Back),
                 KeyCode::Right => Some(CursorMove::Forward),
@@ -653,7 +690,7 @@ impl BoardView {
                 return false;
             }
         }
-        // Failed saves freeze both fields and their histories, not navigation/copy.
+        // Failed saves freeze text, priority, and histories, not navigation/copy.
         if self.db_operations_stopped {
             return false;
         }
@@ -666,7 +703,7 @@ impl BoardView {
                 KeyCode::Char('x') => {
                     if let Some(selected) = form.selected_text() {
                         self.clipboard = selected;
-                        form.editor_mut().delete_char()
+                        form.editor_mut().unwrap().delete_char()
                     } else {
                         false
                     }
@@ -675,20 +712,20 @@ impl BoardView {
                     form.insert_text(&self.clipboard);
                     return false;
                 }
-                KeyCode::Char('z') => form.editor_mut().undo(),
-                KeyCode::Char('y') => form.editor_mut().redo(),
+                KeyCode::Char('z') => form.editor_mut().unwrap().undo(),
+                KeyCode::Char('y') => form.editor_mut().unwrap().redo(),
                 _ => false,
             }
         } else if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT {
             match key.code {
-                KeyCode::Enter if form.description_focused => {
+                KeyCode::Enter if form.focus == FormField::Description => {
                     form.description.insert_newline();
                     true
                 }
-                KeyCode::Backspace => form.editor_mut().delete_char(),
-                KeyCode::Delete => form.editor_mut().delete_next_char(),
+                KeyCode::Backspace => form.editor_mut().unwrap().delete_char(),
+                KeyCode::Delete => form.editor_mut().unwrap().delete_next_char(),
                 KeyCode::Char(character) if !character.is_control() => {
-                    form.editor_mut().insert_char(character);
+                    form.editor_mut().unwrap().insert_char(character);
                     true
                 }
                 _ => false,
@@ -722,7 +759,7 @@ impl BoardView {
         let content = match (TaskDraft {
             title: form.title.lines()[0].clone(),
             description: form.description.lines().join("\n"),
-            priority: original.map_or(Priority::default(), |fields| fields.priority),
+            priority: form.priority,
             checklist: original.map_or_else(Vec::new, |fields| fields.checklist.clone()),
         })
         .validate()
@@ -816,24 +853,38 @@ impl BoardView {
             return;
         }
         if let Some(form) = &self.form {
-            let [heading, title, description, message, footer] = Layout::vertical([
+            let [heading, title, description, priority, message, footer] = Layout::vertical([
                 Constraint::Length(1),
                 Constraint::Length(3),
                 Constraint::Min(3),
+                Constraint::Length(1),
                 Constraint::Length(if self.db_operations_stopped { 12 } else { 2 }),
                 Constraint::Length(3),
             ])
             .areas(area);
             frame.render_widget(
                 Paragraph::new(if form.id.is_some() {
-                    "タスク編集（優先度・チェック項目は変更しません）"
+                    "タスク編集（チェック項目は変更しません）"
                 } else {
-                    "タスク作成（選択列の末尾 / 優先度:中・チェック項目なし）"
+                    "タスク作成（選択列の末尾 / チェック項目なし）"
                 }),
                 heading,
             );
             frame.render_widget(&form.title, title);
             frame.render_widget(&form.description, description);
+            frame.render_widget(
+                Paragraph::new(match form.priority {
+                    Priority::High => "優先度: [高] 中 低",
+                    Priority::Medium => "優先度: 高 [中] 低",
+                    Priority::Low => "優先度: 高 中 [低]",
+                })
+                .style(if form.focus == FormField::Priority {
+                    Style::default().add_modifier(Modifier::REVERSED)
+                } else {
+                    Style::default()
+                }),
+                priority,
+            );
             frame.render_widget(
                 Paragraph::new(if form.discard_confirmation {
                     "未保存の変更を破棄しますか？ y: 破棄 / n・Esc: 入力に戻る"
@@ -844,9 +895,9 @@ impl BoardView {
                 message,
             );
             frame.render_widget(Paragraph::new(if self.db_operations_stopped {
-                "入力は読み取り専用。Tab: 欄切替  矢印 Home/End・Shift: 移動・選択\nCtrl-A: 欄の全選択  Ctrl-C: 内部コピー（OS連携なし）\nEsc: 終了（入力と内部クリップボードは失われます）"
+                "入力は読み取り専用。Tab/Shift-Tab: 欄切替  矢印 Home/End・Shift: 移動・選択\nCtrl-A: テキスト欄の全選択  Ctrl-C: 内部コピー（OS連携なし）\nEsc: 終了（入力と内部クリップボードは失われます）"
             } else {
-                "Tab: 欄切替  Ctrl-S: 保存  Esc: 取消（変更時は破棄確認）\n説明でEnter: 改行  矢印 Home/End・Shift: 移動・選択  Ctrl-A: 欄の全選択\nCtrl-C/X/V: 内部コピー/切取/貼付  Ctrl-Z/Y: 戻す/やり直す  qなども文字入力"
+                "Tab/Shift-Tab: 欄切替  優先度で←/→・h/l: 選択  Ctrl-S: 保存  Esc: 取消\n説明でEnter: 改行  矢印 Home/End・Shift: 移動・選択  Ctrl-A: 欄の全選択\nCtrl-C/X/V: 内部コピー/切取/貼付  Ctrl-Z/Y: 戻す/やり直す"
             }), footer);
             return;
         }
@@ -897,8 +948,9 @@ impl BoardView {
             return;
         }
         if let Some(details) = &self.details {
-            let [title, description, footer] = Layout::vertical([
+            let [title, priority, description, footer] = Layout::vertical([
                 Constraint::Length(3),
+                Constraint::Length(1),
                 Constraint::Min(0),
                 Constraint::Length(1),
             ])
@@ -914,6 +966,16 @@ impl BoardView {
                 )
                 .block(Block::bordered().title("タスク詳細")),
                 title,
+            );
+            frame.render_widget(
+                Paragraph::new(
+                    match self.selected_task().unwrap().content().fields().priority {
+                        Priority::High => "優先度: 高",
+                        Priority::Medium => "優先度: 中",
+                        Priority::Low => "優先度: 低",
+                    },
+                ),
+                priority,
             );
             frame.render_widget(details, description);
             frame.render_widget(
@@ -934,8 +996,8 @@ impl BoardView {
                      Enter / o: 詳細（説明内は矢印/hjklで移動、Escで戻る）\n\
                      m: 移動モード（矢印/hjklで仮配置、Enter/mで確定、Escで全取消）\n\
                      移動中のq / Ctrl-Cは保存せず終了。通常時のJ/Kは並べ替えません。\n\
-                     フォーム: Tabでタイトル・説明を切替 / Ctrl-Sで保存\n\
-                     タイトルでEnterは保存せず、説明でEnterは改行します。\n\
+                     フォーム: Tab/Shift-Tabでタイトル・説明・優先度を循環 / Ctrl-Sで保存\n\
+                     優先度で←/→・h/l: 高・中・低を選択（端で停止）。説明でEnter: 改行\n\
                      Esc: 取消（変更時は破棄確認。yで破棄、n/Escで入力に戻る）\n\
                      矢印 Home/End: 移動 / Shift: 選択 / Ctrl-A: 欄の全選択\n\
                      Backspace/Delete: 削除 / Ctrl-Z/Y: 元に戻す/やり直す\n\
