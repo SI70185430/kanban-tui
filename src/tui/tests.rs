@@ -777,7 +777,7 @@ fn multiline_clipboard_paste_cannot_replace_a_single_line_title() {
         press(view, store, KeyCode::Char('a'), ctrl);
         press(view, store, KeyCode::Char('c'), ctrl);
         assert_eq!(view.clipboard, "一\n二\n");
-        press(view, store, KeyCode::Tab, none);
+        press(view, store, KeyCode::BackTab, KeyModifiers::SHIFT);
         press(view, store, KeyCode::Char('a'), ctrl);
         let selection = view.form.as_ref().unwrap().title.selection_range();
         press(view, store, KeyCode::Char('v'), ctrl);
@@ -795,6 +795,161 @@ fn multiline_clipboard_paste_cannot_replace_a_single_line_title() {
         assert_eq!(fields.title, "保持");
         assert_eq!(fields.description, "一\n二\n");
     });
+}
+#[test]
+fn priority_keys_are_scoped_to_the_selector_and_stop_at_both_edges() {
+    with_view(|view, store| {
+        let none = KeyModifiers::NONE;
+        let ctrl = KeyModifiers::CONTROL;
+        press(view, store, KeyCode::Char('n'), none);
+        for code in [KeyCode::Char('h'), KeyCode::Char('l')] {
+            press(view, store, code, none);
+        }
+        press(view, store, KeyCode::Tab, none);
+        for code in [KeyCode::Char('h'), KeyCode::Char('l'), KeyCode::Enter] {
+            press(view, store, code, none);
+        }
+        press(view, store, KeyCode::Tab, none);
+        view.clipboard = "keep".into();
+        for (code, modifiers) in [
+            (KeyCode::Char('a'), ctrl),
+            (KeyCode::Char('c'), ctrl),
+            (KeyCode::Char('x'), ctrl),
+            (KeyCode::Char('v'), ctrl),
+            (KeyCode::Char('z'), ctrl),
+            (KeyCode::Char('y'), ctrl),
+            (KeyCode::Enter, none),
+            (KeyCode::Backspace, none),
+            (KeyCode::Delete, none),
+            (KeyCode::Char('q'), none),
+        ] {
+            assert!(!press(view, store, code, modifiers));
+        }
+        view.handle_paste("ignored\npaste", AREA);
+        assert_eq!(view.clipboard, "keep");
+        assert_eq!(view.form.as_ref().unwrap().title.lines(), ["hl"]);
+        assert_eq!(view.form.as_ref().unwrap().description.lines(), ["hl", ""]);
+        assert_eq!(view.form.as_ref().unwrap().priority, Priority::Medium);
+        for (code, expected) in [
+            (KeyCode::Char('h'), Priority::High),
+            (KeyCode::Left, Priority::High),
+            (KeyCode::Right, Priority::Medium),
+            (KeyCode::Char('l'), Priority::Low),
+            (KeyCode::Right, Priority::Low),
+            (KeyCode::Left, Priority::Medium),
+        ] {
+            press(view, store, code, none);
+            assert_eq!(view.form.as_ref().unwrap().priority, expected);
+        }
+        // Both focus directions wrap without writing into another field.
+        press(view, store, KeyCode::Tab, none);
+        press(view, store, KeyCode::Char('!'), none);
+        press(view, store, KeyCode::BackTab, KeyModifiers::SHIFT);
+        press(view, store, KeyCode::Char('s'), ctrl);
+        let board = store.load().unwrap();
+        let saved = board.column(Column::Todo)[0].content().fields();
+        assert_eq!(saved.title, "hl!");
+        assert_eq!(saved.description, "hl\n");
+        assert_eq!(saved.priority, Priority::Medium);
+    });
+}
+
+#[test]
+fn priority_only_edits_cancel_cleanly_and_preserve_identity_contents_and_order() {
+    with_view(|view, store| {
+        let (_, ids) = movement_fixture(view, store, [3, 1, 1]);
+        let none = KeyModifiers::NONE;
+        let original = store.load().unwrap();
+        press(view, store, KeyCode::Down, none);
+        press(view, store, KeyCode::Char('e'), none);
+        press(view, store, KeyCode::BackTab, KeyModifiers::SHIFT);
+        press(view, store, KeyCode::Char('h'), none);
+        for small in [SMALL, Rect::new(0, 0, 80, 23)] {
+            for code in [KeyCode::Right, KeyCode::Char('l'), KeyCode::Tab] {
+                view.handle_key(KeyEvent::new(code, none), small, store);
+            }
+            view.handle_key(
+                KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
+                small,
+                store,
+            );
+            assert_eq!(view.form.as_ref().unwrap().priority, Priority::High);
+            assert_eq!(store.load().unwrap(), original);
+        }
+        press(view, store, KeyCode::Esc, none);
+        assert!(view.form.as_ref().unwrap().discard_confirmation);
+        press(view, store, KeyCode::Char('n'), none);
+        press(view, store, KeyCode::Char('l'), none);
+        // Returning priority to its saved value removes the only dirty change.
+        press(view, store, KeyCode::Esc, none);
+        assert!(view.form.is_none());
+        assert_eq!(store.load().unwrap(), original);
+        press(view, store, KeyCode::Char('e'), none);
+        press(view, store, KeyCode::BackTab, KeyModifiers::SHIFT);
+        press(view, store, KeyCode::Char('l'), none);
+        press(view, store, KeyCode::Esc, none);
+        press(view, store, KeyCode::Char('y'), none);
+        assert_eq!(store.load().unwrap(), original);
+        press(view, store, KeyCode::Char('e'), none);
+        press(view, store, KeyCode::BackTab, KeyModifiers::SHIFT);
+        press(view, store, KeyCode::Char('h'), none);
+        press(view, store, KeyCode::Char('s'), KeyModifiers::CONTROL);
+        let saved = store.load().unwrap();
+        assert_eq!(board_order(&saved), ids);
+        assert_eq!(view.selected_task().map(Task::id), Some(ids[0][1]));
+        for (column, _) in COLUMNS {
+            for (before, after) in original.column(column).iter().zip(saved.column(column)) {
+                let mut expected = before.content().fields().clone();
+                if before.id() == ids[0][1] {
+                    expected.priority = Priority::High;
+                }
+                assert_eq!(after.content().fields(), &expected);
+            }
+        }
+    });
+}
+
+#[test]
+fn priority_save_failures_keep_the_draft_and_freeze_the_selector() {
+    for committed in [false, true] {
+        with_view(|view, store| {
+            let (project, _) = movement_fixture(view, store, [1, 0, 0]);
+            let none = KeyModifiers::NONE;
+            let original = store.load().unwrap();
+            let fault =
+                rusqlite::Connection::open(project.join(".kanban-tui/board.sqlite3")).unwrap();
+            if committed {
+                fault
+                    .execute_batch(
+                        "CREATE TRIGGER fail_priority_reload AFTER UPDATE OF priority ON tasks
+                     BEGIN UPDATE tasks SET title=' ' WHERE id=NEW.id; END;",
+                    )
+                    .unwrap();
+            } else {
+                fault.execute_batch("BEGIN IMMEDIATE").unwrap();
+            }
+            press(view, store, KeyCode::Char('e'), none);
+            press(view, store, KeyCode::BackTab, KeyModifiers::SHIFT);
+            press(view, store, KeyCode::Char('h'), none);
+            press(view, store, KeyCode::Char('s'), KeyModifiers::CONTROL);
+            assert!(view.db_operations_stopped);
+            assert_eq!(view.board, original);
+            assert_eq!(view.form.as_ref().unwrap().priority, Priority::High);
+            for code in [KeyCode::Right, KeyCode::Char('l')] {
+                press(view, store, code, none);
+            }
+            press(view, store, KeyCode::Char('s'), KeyModifiers::CONTROL);
+            assert_eq!(view.form.as_ref().unwrap().priority, Priority::High);
+            let stored: String = fault
+                .query_row("SELECT priority FROM tasks", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(stored, if committed { "high" } else { "medium" });
+            if !committed {
+                fault.execute_batch("ROLLBACK").unwrap();
+            }
+            assert!(press(view, store, KeyCode::Esc, none));
+        });
+    }
 }
 
 #[test]
