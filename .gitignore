@@ -3,5 +3,4 @@
 /.build-state/
 /target/
 /.kanban-tui/
-/graphify-out/
 /tmp/
