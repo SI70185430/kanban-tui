@@ -69,7 +69,7 @@ Domain documentation uses a single-context layout: root `GLOSSARY.md` and `docs/
 ### Human review workflow
 
 When the user explicitly requests the human review workflow, obtain the
-`AGENT_REVIEW_WORKFLOW` environment variable and read the file it names before
+`AGENT_DEVELOPMENT_WORKFLOW` environment variable and read the file it names before
 proceeding. Markdown does not expand environment variables automatically.
 If the variable is unset, empty, or its target is unreadable, stop and report
 before implementation; do not substitute an old workflow copy.
