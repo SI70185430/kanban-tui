@@ -27,7 +27,7 @@ impl Project {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_kanban_tui"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_kb"));
         command.current_dir(&self.0).stdin(Stdio::null());
         command
     }

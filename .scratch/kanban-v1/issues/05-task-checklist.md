@@ -1,6 +1,6 @@
 # 05: All checklist operations
 
-**What to build:** Edit a task's single-level checklist in a form, and persist and display it independently of task status. Covers AC03 and AC07 in [the spec](../spec.md).
+**What to build (after 1.0):** Edit a task's single-level checklist in a form, and persist and display it independently of task status. The checklist UI portion of AC03 is deferred; retain existing model/store checklist support without introducing storage limits.
 
 **Blocked by:** 02: Task details, editing, and confirmed deletion.
 
@@ -14,6 +14,10 @@
 - [ ] Observe all operations and cancellation in the real TUI, verify independence using fixtures with different task statuses, and record the results in Comments. Do not turn fixture counts into storage limits.
 
 ## Comments
+
+### Approved lean 1.0 scope cutoff
+
+- Checklist UI is deferred until after 1.0 and does not block local distribution readiness. Existing stored checklist data and model/store support remain intact. The unchecked criteria above are future requirements, not implemented or verified behavior; status is unchanged.
 
 ### チェック項目の入力規則の決定
 

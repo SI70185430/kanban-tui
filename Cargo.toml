@@ -1,8 +1,12 @@
 [package]
 name = "kanban_tui"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
+
+[[bin]]
+name = "kb"
+path = "src/main.rs"
 
 [dependencies]
 rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }
