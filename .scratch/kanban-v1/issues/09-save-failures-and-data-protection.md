@@ -1,6 +1,6 @@
 # 09: Protection against save failures, conflicts, and corruption
 
-**What to build:** Save confirmed operations from the real TUI atomically and protect existing data against save failures, process interruption, concurrent launches, and unsupported DBs. Connect the newly implemented store to the real CLI/TUI path. Covers the protection-related part of AC01 and AC07 in [the spec](../spec.md).
+**What to build:** Verify the existing lean 1.0 operations through the real CLI/TUI and SQLite, retaining transactional saves, no false success, failure stop, usage lock, startup refusal, and standard rollback. Covers the protection-related part of AC01 and AC07 in [the spec](../spec.md). Add only minimal existing-feature safeguards; deferred checklist UI/search, backup/restore, custom recovery, and exhaustive failure matrices are not blockers.
 
 **Blocked by:** 02: Task details, editing, and confirmed deletion; 03: Moving tasks between columns and manual ordering.
 
@@ -28,3 +28,7 @@
 
 - 利用者の承認により、失敗後停止を全Store操作へ揃え、網羅的な起動時検査と原因別の復旧導線を1.0から外した。使用lock・制約・transaction・rollback・保存値の通常読込時検証・SQLite標準rollbackは維持する。
 - 16件のテストと実Store consumerでの停止・rollback・明示再openの証拠は[ticket 01](01-first-run-and-persistence.md)を参照する。TUI/CLI接続と実filesystemのENOSPC/permission試験を完了扱いにしない。Statusと完了チェックは変更しない。
+
+### Approved lean 1.0 scope cutoff
+
+- Apply the unchecked criteria to existing creation, editing, priority, deletion, moves, manual ordering, and persistence only. Reuse scoped prior evidence and record remaining observations without claiming every failure cause or environment is covered. This decision changes neither status nor verification checkboxes.
