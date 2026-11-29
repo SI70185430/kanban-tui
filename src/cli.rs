@@ -10,13 +10,14 @@ use kanban_tui::store::Store;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub(super) fn parse_args() -> std::result::Result<Option<PathBuf>, clap::Error> {
-    let mut matches = Command::new("kanban_tui")
+    let mut matches = Command::new("kb")
+        .version(env!("CARGO_PKG_VERSION"))
         .about("projectごとのカンバンボードを端末で操作します。")
         .after_help(
             "初回は保存先を表示し、端末で y を入力した場合だけ作成します。\n\
              パイプ入力・出力リダイレクトからは新規作成しません。\n\
              既存ボードのGit除外設定やGit indexは変更しません。\n\
-             通常起動は端末が必要です。TUIでは表示・選択とタイトルのみのタスク作成に対応しています。",
+             通常起動は端末が必要です。タスクの作成・編集・削除・移動・並べ替え・優先度設定に対応しています。",
         )
         .arg(
             Arg::new("project")
