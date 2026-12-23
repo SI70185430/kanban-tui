@@ -874,9 +874,10 @@ impl BoardView {
             frame.render_widget(&form.description, description);
             frame.render_widget(
                 Paragraph::new(match form.priority {
-                    Priority::High => "優先度: [高] 中 低",
-                    Priority::Medium => "優先度: 高 [中] 低",
-                    Priority::Low => "優先度: 高 中 [低]",
+                    // Reserve both brackets so wide glyphs never shift during a redraw.
+                    Priority::High => "優先度: [高]  中   低",
+                    Priority::Medium => "優先度:  高  [中]  低",
+                    Priority::Low => "優先度:  高   中  [低]",
                 })
                 .style(if form.focus == FormField::Priority {
                     Style::default().add_modifier(Modifier::REVERSED)

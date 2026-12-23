@@ -797,6 +797,34 @@ fn multiline_clipboard_paste_cannot_replace_a_single_line_title() {
     });
 }
 #[test]
+fn priority_changes_keep_wide_labels_fixed_and_gaps_highlighted() {
+    with_view(|view, store| {
+        let mut terminal = Terminal::new(TestBackend::new(AREA.width, AREA.height)).unwrap();
+        for key in [KeyCode::Char('n'), KeyCode::Tab, KeyCode::Tab] {
+            press(view, store, key, KeyModifiers::NONE);
+        }
+        for (key, selected) in [('h', "高"), ('l', "中"), ('l', "低"), ('h', "中")] {
+            press(view, store, KeyCode::Char(key), KeyModifiers::NONE);
+            terminal.draw(|frame| view.draw(frame)).unwrap();
+            let buffer = terminal.backend().buffer();
+            for (x, label) in [(9, "高"), (14, "中"), (19, "低")] {
+                assert_eq!(buffer[(x, 18)].symbol(), label);
+                let (left, right) = if label == selected {
+                    ("[", "]")
+                } else {
+                    (" ", " ")
+                };
+                assert_eq!(buffer[(x - 1, 18)].symbol(), left);
+                assert_eq!(buffer[(x + 2, 18)].symbol(), right);
+                for col in [x - 1, x, x + 2, x + 3] {
+                    assert!(buffer[(col, 18)].modifier.contains(Modifier::REVERSED));
+                }
+            }
+        }
+    });
+}
+
+#[test]
 fn priority_keys_are_scoped_to_the_selector_and_stop_at_both_edges() {
     with_view(|view, store| {
         let none = KeyModifiers::NONE;
