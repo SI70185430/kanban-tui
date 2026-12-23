@@ -1,10 +1,10 @@
 # Kanban TUI のインストールと起動
 
-Kanban TUI は、プロジェクトごとのタスクを端末のカンバンボードで管理するツールです。
+Kanban TUI は、プロジェクトごとのタスクを端末のかんばんボードで管理するツールです。
 
 ## インストールして起動する
 
-対象は Linux x86_64（glibc）です。この条件を満たす WSL2 の Linux ディストリビューションでも使えます。
+`v0.1.0` の配布候補は Linux x86_64 向けで、glibc 2.39 以上が必要です。WSL2 でも、利用する Linux が[動作条件](#動作条件)を満たす必要があります。
 
 **現在は未公開です。以下の `curl` コマンドは公開後に利用できます。**
 
@@ -12,7 +12,9 @@ Kanban TUI は、プロジェクトごとのタスクを端末のカンバンボ
 curl -fsSL --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/SI70185430/kanban-tui/HEAD/scripts/install.sh | sh
 ```
 
-最新の正式リリースをインストールします。
+このコマンドは GitHub 上の `HEAD` からインストーラーを取得して実行します。インストーラーは GitHub Releases の最新版（Latest）から実行ファイルと `.sha256` を取得し、照合に成功すると `$HOME/.local/bin/kb` に配置します。既存の `kb` は上書きしません。
+
+`kb --version` でインストールした版を確認できます。`kb` が見つからない場合は、`"$HOME/.local/bin/kb" --version` を試してください。こちらで実行できる場合は、`$HOME/.local/bin` をシェルの `PATH`（コマンドの検索先）に追加してください。
 
 インストール後、タスクを管理したいプロジェクトのディレクトリに移動して起動します。
 
@@ -35,7 +37,8 @@ kb --licenses > licenses.txt
 
 ## 動作条件
 
-- Alpine Linux などの musl 環境は対象外です。
+- `uname -m` で `x86_64`、`getconf GNU_LIBC_VERSION` で `glibc 2.39` 以上が目安です。ほかに `libgcc_s.so.1` なども必要です。Alpine Linux などの musl 環境は対象外です。
+- 配置先には書き込み権限が必要です。既存ファイルを上書きしないよう、同じファイルに別名を付ける仕組み（ハードリンク）を使える場所を選んでください。
 - インストールには `sh`、`curl`、`sha256sum` などの Linux 基本コマンドが必要です。`sudo`、Rust、外部の SQLite は不要です。
 - 操作には幅80列・高さ24行以上の対話端末が必要です。ライブラリの詳細は[配布資料](distribution.md)を参照してください。
 

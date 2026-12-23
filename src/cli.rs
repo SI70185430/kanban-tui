@@ -12,7 +12,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 pub(super) fn run() -> Result<()> {
     let mut matches = Command::new("kb")
         .version(env!("CARGO_PKG_VERSION"))
-        .about("projectごとのカンバンボードを端末で操作します。")
+        .about("projectごとのかんばんボードを端末で操作します。")
         .after_help(
             "初回は保存先を表示し、端末で y を入力した場合だけ作成します。\n\
              パイプ入力・出力リダイレクトからは新規作成しません。\n\

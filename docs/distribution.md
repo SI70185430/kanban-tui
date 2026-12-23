@@ -43,24 +43,49 @@ The output contains:
 
 The installer verifies the downloaded binary's checksum, then installs it as `kb`.
 
-The app is MIT-licensed; see [LICENSE](../LICENSE). Dependency licenses remain
-applicable. Before publishing a binary, review the licenses/notices required by
-its bundled dependencies as well as the selected files and release history.
-Do not interpret the application's MIT license as relicensing dependencies.
+The app is MIT-licensed; see [LICENSE](../LICENSE). This does not relicense
+dependencies. `kb --licenses` prints only the embedded application license.
+Before publishing, identify and fulfill the license obligations for the
+dependencies in the distributed build. Ensure that any required third-party
+notices accompany the binary; neither the command nor the packaging script
+provides them.
 
-The public installer only downloads from GitHub. Before publishing, maintainers
-can verify the same checksum and placement code with local build assets in an
-isolated run by substituting only the download step. This does not verify the
-public URL. Check runtime compatibility against the actual built artifact;
-a native build is not a promise of compatibility with older distributions.
+Before publishing, review the selected files and release history. When the
+lockfile, enabled features, target or Rust toolchain changes, review the
+notices against the actual build. For the Linux GNU build, start with
+`mise exec -- cargo tree --locked --target x86_64-unknown-linux-gnu -e normal,build`.
+Check upstream license and copyright files, bundled native code and data,
+the Rust standard library and system libraries separately. Update the notices
+before building, then check the packaged executable's `--licenses` output
+against `LICENSE` from the release revision.
+
+## Local verification of v0.1.0
+
+In an isolated environment, a local stand-in for `curl` supplied the Latest
+response and the packaged assets. The installer installed `kb` at the default
+per-user path, and `kb --version` reported `kb 0.1.0`. The binary's SHA-256
+matched the packaged digest. The installer rejected a mismatched checksum
+and refused to overwrite an existing executable.
+
+In an 80-by-24 terminal, creating and saving a task persisted its title and
+description. Removing only `kb` left the database byte-for-byte unchanged.
+After reinstalling, the same board reopened with both fields intact.
+
+These checks did not exercise GitHub, a clean Linux installation, or the
+minimum glibc version. Recheck runtime requirements on the final binary.
 
 ## Publish the latest release and retire older assets
 
 1. Publish the new stable release with its binary and matching `.sha256`, and
    mark it as Latest on GitHub.
-2. Verify installation from the public URL and confirm `kb --version` reports
-   the new version.
-3. Remove older binaries and their matching `.sha256` files from GitHub
+2. In a clean, supported environment without an existing `kb`, run the exact
+   `curl` command in the [installation guide](install.md). It fetches the
+   script from `HEAD`, not the installer copy in the asset directory. Confirm
+   that the public Latest tag and both downloads resolve without credentials,
+   checksum verification succeeds, and `kb --version` matches the release.
+3. Start `kb` in a disposable project, create a board, save a task, and
+   reopen it. Once verified, update the unpublished status in both guides.
+4. For subsequent releases, remove older binaries and their matching `.sha256` files from GitHub
    Releases. Keep the release notes and tags as history.
 
 If a serious vulnerability warrants stopping distribution before a fix is
