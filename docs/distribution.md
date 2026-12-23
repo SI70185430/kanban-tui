@@ -4,7 +4,7 @@ For installation, startup, updates, and removal, see the [installation guide](in
 
 ## Release status and support
 
-Version 1.0.0 is a local release candidate, not a published release. Local
+Version 0.1.0 is a local release candidate, not a published release. Local
 verification is not proof of installation in a clean environment or from
 public GitHub Releases. Final application completion requires human approval.
 
@@ -31,13 +31,13 @@ the packaging command refuses an existing output directory. No tag, commit,
 network upload, or GitHub Release is created.
 
 ```sh
-sh scripts/package-release.sh target/release-assets-v1.0.0
+sh scripts/package-release.sh target/release-assets-v0.1.0
 ```
 
 The output contains:
 
-- `kanban-tui-v1.0.0-linux-x86_64`
-- `kanban-tui-v1.0.0-linux-x86_64.sha256`
+- `kanban-tui-v0.1.0-linux-x86_64`
+- `kanban-tui-v0.1.0-linux-x86_64.sha256`
 - `install.sh`
 - `LICENSE`
 
