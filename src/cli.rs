@@ -9,7 +9,7 @@ use kanban_tui::store::Store;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-pub(super) fn parse_args() -> std::result::Result<Option<PathBuf>, clap::Error> {
+pub(super) fn run() -> Result<()> {
     let mut matches = Command::new("kb")
         .version(env!("CARGO_PKG_VERSION"))
         .about("projectごとのカンバンボードを端末で操作します。")
@@ -26,11 +26,22 @@ pub(super) fn parse_args() -> std::result::Result<Option<PathBuf>, clap::Error> 
                 .value_parser(value_parser!(PathBuf))
                 .help("対象project（省略時は作業ディレクトリ、親は探索しません）"),
         )
-        .try_get_matches_from(env::args_os())?;
-    Ok(matches.remove_one::<PathBuf>("project"))
-}
+        .arg(
+            Arg::new("licenses")
+                .long("licenses")
+                .action(clap::ArgAction::SetTrue)
+                .help("本体の MIT ライセンスを表示します"),
+        )
+        .get_matches();
 
-pub(super) fn run(project: Option<PathBuf>) -> Result<()> {
+    if matches.get_flag("licenses") {
+        let mut out = io::stdout().lock();
+        out.write_all(include_bytes!("../LICENSE"))?;
+        out.flush()?;
+        return Ok(());
+    }
+
+    let project = matches.remove_one::<PathBuf>("project");
     let project = project.map_or_else(env::current_dir, Ok)?.canonicalize()?;
     if !project.is_dir() {
         return Err("projectには既存のディレクトリを指定してください".into());

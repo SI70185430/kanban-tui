@@ -151,6 +151,29 @@ fn invalid_arguments_exit_two_on_stderr_without_project_side_effects() {
 }
 
 #[test]
+fn licenses_print_only_the_app_license_without_opening_a_project() {
+    let project = Project::new();
+    for args in [&["--licenses"][..], &["--project", "missing", "--licenses"]] {
+        let output = project.command().args(args).output().unwrap();
+        assert!(output.status.success(), "{args:?}");
+        assert!(output.stderr.is_empty(), "{args:?}");
+        assert_eq!(output.stdout, include_bytes!("../LICENSE"));
+        assert_eq!(fs::read_dir(&project.0).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn licenses_leave_a_locked_board_untouched() {
+    let project = Project::new();
+    let _store = Store::create(&project.0).unwrap();
+    let before = fs::read(project.db()).unwrap();
+    let output = project.command().arg("--licenses").output().unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    assert_eq!(fs::read(project.db()).unwrap(), before);
+}
+
+#[test]
 fn help_exits_successfully_without_project_side_effects() {
     for args in [
         &["--help"][..],
@@ -161,7 +184,7 @@ fn help_exits_successfully_without_project_side_effects() {
         let project = Project::new();
         let output = project.command().args(args).output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{args:?}");
-        assert!(!output.stdout.is_empty(), "{args:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("--licenses"));
         assert!(output.stderr.is_empty(), "{args:?}");
         assert_eq!(fs::read_dir(&project.0).unwrap().count(), 0, "{args:?}");
     }
