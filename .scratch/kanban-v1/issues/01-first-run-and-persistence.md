@@ -512,12 +512,12 @@ PRAGMA user_version = 1;
 
 ### Approval boundary: committed changes
 
-- The user explicitly decided to treat the committed content as approved for now. The observed HEAD was `87966fe`; the only uncommitted repository change was the preceding Issue 01 evidence-consolidation section. The textarea/clap adoption, undersized-terminal restrictions, save-failure guidance, and `TaskContent::fields()` rename are therefore no longer pending human approval under this decision. Earlier Comments remain historical records of the approval state at the time.
+- The user explicitly decided to treat the committed content as approved for now. The observed HEAD corresponds to `3f0f980` in the rewritten history; the only uncommitted repository change was the preceding Issue 01 evidence-consolidation section. The textarea/clap adoption, undersized-terminal restrictions, save-failure guidance, and `TaskContent::fields()` rename are therefore no longer pending human approval under this decision. Earlier Comments remain historical records of the approval state at the time.
 - This decision is human approval, not new execution evidence, and does not establish that previously unverified scenarios were exercised. Acceptance checkboxes and Status remain unchanged. It does not authorize Git operations or implementation of Issues 02/03.
 
 ### Acceptance assessment using existing evidence
 
-- The user authorized assessing the four unchecked acceptance items against existing evidence, updating satisfied checkboxes, and recording remaining unverified cases. This follows the explicit approval of committed content through `87966fe`; it does not require a new review of those committed changes.
+- The user authorized assessing the four unchecked acceptance items against existing evidence, updating satisfied checkboxes, and recording remaining unverified cases. This follows the explicit approval of committed content through the revision now identified as `3f0f980`; it does not require a new review of those committed changes.
 - All four items are assessed as satisfied on the following evidence. The two previously checked task-creation and persistence items remain checked.
 
 | Acceptance item | Basis for checking the item |
