@@ -1,0 +1,38 @@
+digraph roles {
+  graph [bgcolor="#f6f8fa", pad=0.16, splines=true];
+  node [shape=box, style="rounded,filled", fillcolor=white, color="#8c959f", fontcolor="#1f2328", fontname="sans-serif", fontsize=15, fixedsize=true, width=1.278, height=0.583];
+  edge [color="#59636e", arrowsize=0.7, fontname="sans-serif", fontsize=13];
+
+  // neato -n2 uses points. Negative Y keeps the drawing coordinates top-down.
+  user [label="利用者", pos="80,-42"];
+  terminal [label="端末", pos="80,-150", height=0.667];
+
+  subgraph cluster_app {
+    bb="260,-328,794,-75";
+    lp="527,-98";
+    label="アプリケーション本体";
+    fontname="sans-serif";
+    fontsize=15;
+    color="#8c959f";
+    style=rounded;
+
+    startup [label="起動部", pos="355,-296"];
+    screen [label="画面制御部", pos="355,-150", width=1.556, height=0.667];
+    board [label="ボードデータ", pos="655,-150", width=1.778, height=0.667];
+    store [label="ボードストア", pos="655,-296", width=1.778];
+  }
+  sqlite [label="SQLite", pos="862,-296", shape=cylinder, style=filled, width=1.083, height=0.667];
+
+  // Each explicit spline fixes both the connection points and arrow direction;
+  // lp positions the label independently of the spline.
+  user -> terminal [label="キー入力", pos="e,80,-126 80,-63 80,-81 80,-101 80,-119", lp="116,-94"];
+  terminal -> startup [label="シェル経由で起動", pos="e,309,-296 80,-174 80,-211 80,-249 80,-288 80,-293 83,-296 88,-296 158,-296 230,-296 302,-296", lp="169,-282"];
+  terminal -> screen [label="入力イベント", pos="e,299,-138 126,-138 181,-138 237,-138 292,-138", lp="212,-125"];
+  screen -> terminal [label="画面出力", pos="e,126,-162 299,-162 244,-162 188,-162 133,-162", lp="212,-177"];
+  startup -> screen [label="画面制御を開始", pos="e,355,-174 355,-275 355,-244 355,-212 355,-181", lp="426,-235"];
+  startup -> store [label="ボードの読み込みを依頼", pos="e,591,-296 401,-296 462,-296 523,-296 584,-296", lp="497,-282"];
+  screen -> board [label="表示用に参照", pos="e,591,-150 411,-150 469,-150 526,-150 584,-150", lp="500,-136"];
+  screen -> store [label="保存・再読み込みを依頼", pos="e,623,-275 411,-166 479,-201 549,-237 617,-272", lp="555,-195"];
+  store -> board [label="保存内容から構築", pos="e,655,-174 655,-275 655,-244 655,-212 655,-181", lp="718,-224"];
+  store -> sqlite [label="読取・書込", pos="e,823,-296 719,-296 751,-296 784,-296 816,-296", lp="756,-282"];
+}

@@ -1,0 +1,14 @@
+digraph states {
+  graph [bgcolor="#f6f8fa", pad=0.16, splines=line];
+  node [shape=box, style="rounded,filled", fillcolor=white, color="#8c959f", fontcolor="#1f2328", fontname="sans-serif", fontsize=14, width=1.45, height=0.4];
+  edge [color="#59636e", arrowsize=0.7];
+
+  // neato -n2 reads the node centers in points.
+  board [pos="0,0", label="ボード"];
+  detail [pos="-138,27", label="タスク詳細"];
+  edit [pos="-138,-27", label="作成・編集"];
+  delete [pos="138,27", label="削除確認"];
+  help [pos="138,-27", label="操作ヘルプ"];
+
+  board -> {detail edit delete help};
+}
