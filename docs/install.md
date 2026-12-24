@@ -6,8 +6,6 @@ Kanban TUI は、プロジェクトごとのタスクを端末のかんばんボ
 
 `v0.1.0` はソースコードのみを配布します。Linux x86_64（対応する WSL2 環境を含む）で、先に [Rust 安定版](https://rustup.rs/) と C のビルドツールを用意してください。[動作条件](#動作条件)も確認してください。
 
-**現在は未公開です。以下の `curl` コマンドは公開後に利用できます。**
-
 ```sh
 curl -fsSL --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/SI70185430/kanban-tui/HEAD/scripts/install.sh | sh
 ```

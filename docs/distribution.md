@@ -4,7 +4,7 @@ For installation, startup, updates, and removal, see the [installation guide](in
 
 ## Release status and support
 
-Version 0.1.0 is an unpublished source-only release candidate. The supported
+Version 0.1.0 is available as a source-only release. The supported
 build environment is Linux x86_64 with glibc, including compatible WSL2 Linux
 distributions. Native Windows, macOS, ARM64 and musl are not supported.
 The old binary's glibc requirement is not a minimum for local builds.
@@ -26,7 +26,7 @@ The old binary's glibc requirement is not a minimum for local builds.
 4. On a clean supported system without GitHub credentials, run the exact
    installation command from the guide. Check the installed version, create a
    board in a disposable project, save and reopen a task, and verify that
-   uninstalling only removes `kb`. Update the unpublished status in both guides
+   uninstalling only removes `kb`. Update the release status in both guides
    after verification. Local tests cannot establish public download access.
 
 For a security update, identify affected and fixed versions in the release
