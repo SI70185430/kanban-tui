@@ -10,14 +10,14 @@ usage() {
     cat <<'EOF'
 Usage: sh scripts/install.sh [options]
 
-Install the latest stable release of kb for Linux x86_64 from GitHub Releases.
+Build and install the latest stable release of kb from source on Linux x86_64.
 
 Options:
   --bin-dir DIR    Install into DIR (default: $HOME/.local/bin).
   --help          Show this help.
 
 Online source: https://github.com/SI70185430/kanban-tui/releases
-A matching single-entry SHA-256 checksum is required before installation.
+Requires Rust (cargo and rustc), a C compiler, ar, tar and gzip.
 Only kb is installed. No sudo, PATH edits, or .kanban-tui data changes.
 Remove the installed kb file to uninstall; board data is kept.
 EOF
@@ -47,7 +47,7 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-for dependency in curl uname mkdir mktemp chmod sha256sum wc tr ln rm; do
+for dependency in curl uname mkdir mktemp chmod tar gzip ln rm; do
     command -v "$dependency" >/dev/null 2>&1 || die "required command not found: $dependency"
 done
 system=$(uname -s) || die "could not determine the operating system"
@@ -55,7 +55,16 @@ architecture=$(uname -m) || die "could not determine the architecture"
 [ "$system" = Linux ] || die "only Linux is supported (found $system)"
 [ "$architecture" = x86_64 ] || die "only x86_64 is supported (found $architecture)"
 
-releases_url=https://github.com/SI70185430/kanban-tui/releases
+if ! cargo --version >/dev/null 2>&1 || ! rustc --version >/dev/null 2>&1; then
+    die "install stable Rust (cargo and rustc) from https://rustup.rs/ and check PATH"
+fi
+for dependency in cc ar; do
+    command -v "$dependency" >/dev/null 2>&1 ||
+        die "install C build tools including cc and ar (e.g. build-essential on Ubuntu)"
+done
+
+repo_url=https://github.com/SI70185430/kanban-tui
+releases_url=$repo_url/releases
 latest_error="Could not determine the latest GitHub release:"
 latest=$(curl --disable --location --silent --show-error \
     --proto '=https' --proto-redir '=https' --output /dev/null \
@@ -92,7 +101,6 @@ case "$bin_dir" in
     *) bin_dir=$(pwd -P)/$bin_dir || die "could not determine the working directory" ;;
 esac
 
-asset=kanban-tui-v$version-linux-x86_64
 destination=$bin_dir/kb
 if [ -e "$destination" ] || [ -L "$destination" ]; then
     die "destination already exists: $destination"
@@ -112,35 +120,31 @@ trap 'exit 143' TERM
 mkdir -p -- "$bin_dir" || die "could not create installation directory: $bin_dir"
 stage=$(mktemp -d -- "$bin_dir/.kb-install.XXXXXXXXXX") ||
     die "could not create temporary staging directory inside: $bin_dir"
-staged_binary=$stage/$asset
-checksum_file=$stage/$asset.sha256
-
-release_url=$releases_url/download/v$version
 curl --disable --fail --location --silent --show-error \
     --proto '=https' --proto-redir '=https' \
-    --output "$staged_binary" --url "$release_url/$asset" ||
-    die "could not download binary for version $version"
-curl --disable --fail --location --silent --show-error \
-    --proto '=https' --proto-redir '=https' \
-    --output "$checksum_file" --url "$release_url/$asset.sha256" ||
-    die "could not download checksum for version $version"
+    --output "$stage/source.tar.gz" --url "$repo_url/archive/refs/tags/v$version.tar.gz" ||
+    die "could not download source for version $version"
 
-expected_hash=
-IFS= read -r expected_hash < "$checksum_file" ||
-    die "checksum must contain one newline-terminated SHA-256 hash"
-case "$expected_hash" in
-    *[!0-9a-fA-F]*) die "checksum must contain a SHA-256 hexadecimal hash" ;;
-esac
-[ "${#expected_hash}" -eq 64 ] || die "checksum hash must contain 64 hexadecimal digits"
-# The byte count also rejects extra lines and embedded NUL bytes discarded by sh.
-checksum_bytes=$(wc -c < "$checksum_file") || die "could not measure checksum file"
-[ "$checksum_bytes" -eq 65 ] ||
-    die "checksum must contain exactly one SHA-256 hash and a newline"
-expected_hash=$(printf '%s' "$expected_hash" | tr 'A-F' 'a-f') ||
-    die "could not normalize checksum hash"
-actual_output=$(sha256sum < "$staged_binary") || die "could not hash binary asset"
-actual_hash=${actual_output%% *}
-[ "$actual_hash" = "$expected_hash" ] || die "SHA-256 checksum mismatch for $asset"
+source_dir=$stage/source
+mkdir -- "$source_dir" &&
+    tar -xzf "$stage/source.tar.gz" -C "$source_dir" --strip-components=1 --no-same-owner ||
+    die "could not extract source for version $version"
+
+[ -f "$source_dir/Cargo.toml" ] && [ -f "$source_dir/Cargo.lock" ] ||
+    die "missing Cargo.toml or Cargo.lock in release source"
+
+target=x86_64-unknown-linux-gnu
+printf 'Building kb %s from source...\n' "$version" >&2
+(
+    CDPATH= cd -- "$source_dir" || exit 1
+    # Keep build output local even when Cargo uses a shared target directory.
+    export TMPDIR="$stage" CARGO_BUILD_BUILD_DIR="$stage/build"
+    cargo build --release --locked --bin kb --target "$target" --target-dir "$stage/target"
+) || die "could not build kb $version; check the build errors above"
+
+staged_binary=$stage/target/$target/release/kb
+built_version=$("$staged_binary" --version) || die "could not run the built kb"
+[ "$built_version" = "kb $version" ] || die "built version does not match release v$version"
 chmod 0755 -- "$staged_binary" || die "could not make staged binary executable"
 
 # Hard-linking on the same filesystem is atomic and cannot replace an existing name.

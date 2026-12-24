@@ -4,7 +4,7 @@ Kanban TUI は、プロジェクトごとのタスクを端末のかんばんボ
 
 ## インストールして起動する
 
-`v0.1.0` の配布候補は Linux x86_64 向けで、glibc 2.39 以上が必要です。WSL2 でも、利用する Linux が[動作条件](#動作条件)を満たす必要があります。
+`v0.1.0` はソースコードのみを配布します。Linux x86_64（対応する WSL2 環境を含む）で、先に [Rust 安定版](https://rustup.rs/) と C のビルドツールを用意してください。[動作条件](#動作条件)も確認してください。
 
 **現在は未公開です。以下の `curl` コマンドは公開後に利用できます。**
 
@@ -12,7 +12,9 @@ Kanban TUI は、プロジェクトごとのタスクを端末のかんばんボ
 curl -fsSL --proto '=https' --proto-redir '=https' https://raw.githubusercontent.com/SI70185430/kanban-tui/HEAD/scripts/install.sh | sh
 ```
 
-このコマンドは GitHub 上の `HEAD` からインストーラーを取得して実行します。インストーラーは GitHub Releases の最新版（Latest）から実行ファイルと `.sha256` を取得し、照合に成功すると `$HOME/.local/bin/kb` に配置します。既存の `kb` は上書きしません。
+このコマンドは GitHub 上の `HEAD` からインストーラーを取得して実行します。インストーラーは GitHub Releases の最新版（Latest）のタグに対応するソースを取得し、Cargo で手元の PC 上でビルドします。依存ライブラリの取得やコンパイルには時間がかかります。ビルドした `kb` の版がタグと一致すると `$HOME/.local/bin/kb` に配置します。既存の `kb` は上書きしません。
+
+インストール先を変えるには、末尾の `sh` を `sh -s -- --bin-dir DIR` に置き換え、`DIR` に配置先を指定します。取得したソースとビルド用の一時ファイルは、成功・失敗・通常の中断時に削除します。Cargo が管理する依存ライブラリのキャッシュは残ります。強制終了や電源断の場合は配置先に `.kb-install.*` が残ることがあります。
 
 `kb --version` でインストールした版を確認できます。`kb` が見つからない場合は、`"$HOME/.local/bin/kb" --version` を試してください。こちらで実行できる場合は、`$HOME/.local/bin` をシェルの `PATH`（コマンドの検索先）に追加してください。
 
@@ -37,10 +39,11 @@ kb --licenses > licenses.txt
 
 ## 動作条件
 
-- `uname -m` で `x86_64`、`getconf GNU_LIBC_VERSION` で `glibc 2.39` 以上が目安です。ほかに `libgcc_s.so.1` なども必要です。Alpine Linux などの musl 環境は対象外です。
-- 配置先には書き込み権限が必要です。既存ファイルを上書きしないよう、同じファイルに別名を付ける仕組み（ハードリンク）を使える場所を選んでください。
-- インストールには `sh`、`curl`、`sha256sum` などの Linux 基本コマンドが必要です。`sudo`、Rust、外部の SQLite は不要です。
-- 操作には幅80列・高さ24行以上の対話端末が必要です。ライブラリの詳細は[配布資料](distribution.md)を参照してください。
+- Linux x86_64（glibc）。WSL2 では Linux 側で実行します。Alpine Linux などの musl 環境は対象外です。
+- `cargo --version` と `rustc --version` が実行でき、`x86_64-unknown-linux-gnu` 向けにビルドできる Rust 安定版が必要です。古い Rust でビルドできない場合は更新してください。
+- C コンパイラと開発用ヘッダー、`ar`（Ubuntu では `build-essential`）、`sh`、`curl`、GNU tar、`gzip`、GNU coreutils が必要です。SQLite はビルドに含まれるため、別途導入する必要はありません。
+- GitHub と依存ライブラリの取得先への通信、配置先でビルドできる空き容量・書き込み権限・実行権限が必要です。上書き防止のためハードリンクに対応した場所を指定してください。インストーラー自体は `sudo` を使いません。
+- 操作には幅80列・高さ24行以上の対話端末が必要です。配布手順は[配布資料](distribution.md)を参照してください。
 
 ## 更新とアンインストール
 
