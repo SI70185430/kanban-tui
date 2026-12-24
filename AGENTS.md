@@ -38,7 +38,7 @@ prerequisites are not supplied by a public clone.
 
 ## Tool versions
 
-`mise.toml` is the sole source of tool versions and required Rust components. Keep version pins there; update them only when requested, without duplicating them in documentation or `rust-toolchain.toml`.
+`mise.toml` is the sole source of tool versions and required Rust components. Keep version pins there and update them only when requested. Do not duplicate pins in `rust-toolchain.toml` or documentation, except that the technology table in `README.md` may describe the tool versions used for development. When changing a tool version, check that any corresponding entry in that table matches `mise.toml` and update it if needed.
 Run Rust development commands through `mise exec -- …` (build, test, fmt, clippy, and run); shell activation and mise tasks are not required.
 Use `mise install` to provision the configured toolchain within the approved sandbox and task scope. Retain the existing rustup installation and global default.
 If mise is unavailable or installation is blocked, report the missing prerequisite; do not silently fall back to system Rust.
